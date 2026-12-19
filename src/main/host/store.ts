@@ -130,4 +130,13 @@ export class AppStore {
     }
     return events
   }
+
+  deleteEvents(sessionId: string): void {
+    try {
+      const file = this.eventFile(sessionId)
+      if (fs.existsSync(file)) fs.unlinkSync(file)
+    } catch {
+      // Cache only. Claude Code's transcript deletion is handled by the SDK.
+    }
+  }
 }

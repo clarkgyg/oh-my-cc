@@ -40,6 +40,7 @@ interface AppState {
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>
   renameSession: (id: string, title: string) => Promise<void>
   archiveSession: (id: string, archived: boolean) => Promise<void>
+  deleteSession: (id: string) => Promise<boolean>
   refreshSessions: () => Promise<void>
   toast: (message: string, tone?: ToastItem['tone']) => void
   dismissToast: (id: string) => void
@@ -246,6 +247,25 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
   },
 
+  async deleteSession(id) {
+    try {
+      await window.ohMyCc.deleteSession(id)
+      set((state) => {
+        const details = { ...state.details }
+        delete details[id]
+        return {
+          sessions: state.sessions.filter((session) => session.id !== id),
+          details,
+          selectedId: state.selectedId === id ? null : state.selectedId,
+        }
+      })
+      return true
+    } catch (error) {
+      get().toast(normalizeError(error), 'error')
+      return false
+    }
+  },
+
   toast(message, tone = 'error') {
     const id = crypto.randomUUID()
     set((state) => ({ toasts: [...state.toasts, { id, message, tone }] }))
@@ -271,6 +291,18 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
     if (event.type === 'sessions') {
       set({ sessions: [...event.sessions].sort((a, b) => b.updatedAt - a.updatedAt) })
+      return
+    }
+    if (event.type === 'session:removed') {
+      set((state) => {
+        const details = { ...state.details }
+        delete details[event.sessionId]
+        return {
+          sessions: state.sessions.filter((session) => session.id !== event.sessionId),
+          details,
+          selectedId: state.selectedId === event.sessionId ? null : state.selectedId,
+        }
+      })
       return
     }
     if (event.type === 'settings') {

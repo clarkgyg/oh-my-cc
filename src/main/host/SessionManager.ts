@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {
   archiveSession,
+  deleteSession as deleteClaudeSession,
   getSessionInfo,
   getSessionMessages,
   listSessions,
@@ -34,6 +35,7 @@ import type {
   UserEvent,
 } from '../../shared/types'
 import { toolLabel } from '../../shared/modes'
+import { detectGitBranch } from './git'
 import { SessionRuntime } from './SessionRuntime'
 import { AppStore, type StoredSessionMeta } from './store'
 
@@ -182,7 +184,9 @@ export class SessionManager {
         existing?.updatedAt ?? 0,
         meta?.createdAt ?? info?.createdAt ?? 0,
       ),
-      gitBranch: info?.gitBranch ?? existing?.gitBranch,
+      // SDK session metadata may carry a placeholder like "HEAD" for folders
+      // that are not Git repositories. Ask Git itself before showing a branch.
+      gitBranch: detectGitBranch(cwd),
       archived: meta?.archived ?? info?.archived ?? existing?.archived ?? false,
       status,
       model: this.states.get(id)?.info.model ?? existing?.model ?? meta?.model,
@@ -672,6 +676,55 @@ export class SessionManager {
     } catch {
       // App-local archive is still useful even if the SDK has no session file.
     }
+  }
+
+  /**
+   * Permanently delete a session: stop its live process, remove Claude Code's
+   * local transcript (and subagent directory) through the SDK, then remove our
+   * metadata, normalized event log and in-memory state.
+   */
+  async deleteSession(id: string): Promise<void> {
+    const summary = this.summaries.get(id) ?? this.mergeSummary(id)
+    const meta = this.meta.get(id)
+    if (!summary && !meta && !this.sdkInfos.has(id)) throw new Error('找不到这个会话。')
+    if (summary && (summary.status === 'running' || summary.status === 'awaiting_permission')) {
+      throw new Error('会话正在运行，请先停止它，等状态变为空闲后再删除。')
+    }
+    const cwd = summary?.cwd || meta?.cwd || undefined
+    const runtime = this.runtimes.get(id)
+    // A live runtime means a Claude Code child was started for this id, even
+    // if the first init event has not arrived yet and meta.started is still
+    // false. Always attempt the SDK deletion in that case.
+    const hasSdkRecord = Boolean(runtime) || Boolean(this.sdkInfos.get(id)) || meta?.started === true
+    if (runtime) {
+      runtime.dispose()
+      this.runtimes.delete(id)
+      // Wait for the SDK pump to finish so the dying child cannot flush a new
+      // transcript after we delete it, then give the filesystem a short beat.
+      const exited = await runtime.whenExited(5_000)
+      if (!exited) throw new Error('会话进程未能及时退出，请稍后重试删除。')
+      await new Promise((resolve) => setTimeout(resolve, 150))
+    }
+
+    if (hasSdkRecord) {
+      try {
+        await deleteClaudeSession(id, cwd ? { dir: cwd } : undefined)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        // A session that never wrote a Claude Code transcript only exists in
+        // our own store; there is nothing left to remove on the SDK side.
+        if (!/not found|no such session|不存在/i.test(message)) throw error
+      }
+    }
+
+    this.meta.delete(id)
+    this.saveMeta()
+    this.summaries.delete(id)
+    this.states.delete(id)
+    this.sdkInfos.delete(id)
+    this.store.deleteEvents(id)
+    this.deps.broadcast({ type: 'session:removed', sessionId: id })
+    this.deps.broadcast({ type: 'sessions', sessions: this.listSessions() })
   }
 
   disposeAll(): void {

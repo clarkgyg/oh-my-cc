@@ -14,5 +14,6 @@ export const IPC = {
   respondPermission: 'session:respondPermission',
   renameSession: 'session:rename',
   setArchived: 'session:setArchived',
+  deleteSession: 'session:delete',
   hostEvent: 'host:event',
 } as const

@@ -194,6 +194,11 @@ function registerIpc(): void {
     if (!manager) throw new Error('Host 尚未初始化。')
     await manager.setArchived(id, archived)
   })
+
+  ipcMain.handle(IPC.deleteSession, async (_event, id: string) => {
+    if (!manager) throw new Error('Host 尚未初始化。')
+    await manager.deleteSession(id)
+  })
 }
 
 app.on('second-instance', () => {

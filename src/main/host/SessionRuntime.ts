@@ -99,6 +99,9 @@ export class SessionRuntime {
   private started = false
   private disposed = false
   private info: SessionRuntimeInfo = {}
+  private readonly exitPromise: Promise<void>
+  private finishExit!: () => void
+  private exited = false
 
   private readonly inbox: SDKUserMessage[] = []
   private waiter: ((result: IteratorResult<SDKUserMessage>) => void) | null = null
@@ -118,6 +121,13 @@ export class SessionRuntime {
       model: deps.model,
       permissionMode: deps.initialMode,
     }
+    this.exitPromise = new Promise<void>((resolve) => {
+      this.finishExit = () => {
+        if (this.exited) return
+        this.exited = true
+        resolve()
+      }
+    })
   }
 
   getInfo(): SessionRuntimeInfo {
@@ -198,6 +208,7 @@ export class SessionRuntime {
       void this.pump(this.queryInstance)
     } catch (error) {
       this.reportFailure(errorText(error))
+      this.finishExit()
     }
   }
 
@@ -215,8 +226,22 @@ export class SessionRuntime {
       if (!this.disposed) this.reportFailure(errorText(error))
     } finally {
       if (this.queryInstance === activeQuery) this.queryInstance = null
+      this.finishExit()
       if (!this.disposed) this.deps.handlers.onClosed()
     }
+  }
+
+  /**
+   * Resolves when the SDK pump has actually finished (the child process is
+   * gone). Physical deletion waits for this so a dying process cannot flush a
+   * new transcript after the file was removed.
+   */
+  async whenExited(timeoutMs = 5_000): Promise<boolean> {
+    if (this.exited) return true
+    return Promise.race([
+      this.exitPromise.then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), timeoutMs)),
+    ])
   }
 
   private reportFailure(message: string): void {

@@ -524,6 +524,21 @@ summary:focus-visible {
   color: var(--text);
 }
 
+.session-menu .menu-separator {
+  height: 1px;
+  margin: 4px 4px;
+  background: #3a332c;
+}
+
+.session-menu button.danger-menu-item {
+  color: #e3a29c;
+}
+
+.session-menu button.danger-menu-item:hover {
+  background: rgba(224, 108, 101, 0.08);
+  color: #f0b7b1;
+}
+
 .sidebar-footer {
   flex: 0 0 auto;
   display: flex;
@@ -2206,6 +2221,26 @@ summary:focus-visible {
 
 .danger-modal {
   width: min(480px, 100%);
+}
+
+.delete-target {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+  padding: 9px 10px;
+  border: 1px solid #342e28;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.18);
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.delete-target code {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  word-break: break-all;
 }
 
 .danger-icon {

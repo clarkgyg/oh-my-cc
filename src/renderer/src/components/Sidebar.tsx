@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Archive,
   ArchiveRestore,
@@ -8,6 +9,7 @@ import {
   Plus,
   Search,
   Settings,
+  Trash2,
   X,
 } from 'lucide-react'
 import type { SessionStatus, SessionSummary } from '@shared/types'
@@ -21,18 +23,77 @@ const STATUS_TEXT: Record<SessionStatus, string> = {
   error: '出错',
 }
 
+function DeleteSessionDialog({
+  session,
+  deleting,
+  onCancel,
+  onConfirm,
+}: {
+  session: SessionSummary
+  deleting: boolean
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !deleting) onCancel()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [deleting, onCancel])
+
+  const active = session.status === 'running' || session.status === 'awaiting_permission'
+
+  return createPortal(
+    <div
+      className="modal-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !deleting) onCancel()
+      }}
+    >
+      <div className="modal-card danger-modal" role="dialog" aria-modal="true" aria-labelledby="delete-session-title">
+        <div className="danger-icon">
+          <Trash2 size={20} />
+        </div>
+        <h2 id="delete-session-title">彻底删除这个会话？</h2>
+        <p>
+          将永久删除会话「{session.title}」在本应用里的记录，以及本机 Claude Code 的会话转录（包括子代理记录）。
+          <strong>此操作不可撤销。</strong>
+        </p>
+        {active && <p className="muted">这个会话当前正在运行，请先点击输入框旁的停止按钮，等状态变为空闲后再删除。</p>}
+        <div className="delete-target">
+          <span>工作目录</span>
+          <code>{session.cwd}</code>
+        </div>
+        <div className="modal-actions">
+          <button type="button" className="ghost-button" disabled={deleting} onClick={onCancel}>
+            取消
+          </button>
+          <button type="button" className="danger-button" disabled={deleting || active} onClick={onConfirm}>
+            {deleting ? '正在删除…' : '彻底删除'}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
 export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const sessions = useAppStore((state) => state.sessions)
   const selectedId = useAppStore((state) => state.selectedId)
   const selectSession = useAppStore((state) => state.selectSession)
   const renameSession = useAppStore((state) => state.renameSession)
   const archiveSession = useAppStore((state) => state.archiveSession)
+  const deleteSession = useAppStore((state) => state.deleteSession)
 
   const [query, setQuery] = useState('')
   const [showArchived, setShowArchived] = useState(false)
   const [menuId, setMenuId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editValue, setEditValue] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState<SessionSummary | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   const archivedCount = sessions.filter((session) => session.archived).length
 
@@ -69,6 +130,14 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
     const value = editValue.trim()
     setEditingId(null)
     if (value && value !== session.title) await renameSession(session.id, value)
+  }
+
+  const confirmDelete = async () => {
+    if (!deleteTarget || deleting) return
+    setDeleting(true)
+    const ok = await deleteSession(deleteTarget.id)
+    setDeleting(false)
+    if (ok) setDeleteTarget(null)
   }
 
   return (
@@ -194,6 +263,18 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
                           {session.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
                           {session.archived ? '取消归档' : '归档'}
                         </button>
+                        <div className="menu-separator" role="separator" />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="danger-menu-item"
+                          onClick={() => {
+                            setMenuId(null)
+                            setDeleteTarget(session)
+                          }}
+                        >
+                          <Trash2 size={14} /> 删除
+                        </button>
                       </div>
                     </>
                   )}
@@ -220,6 +301,16 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
           <span>设置</span>
         </button>
       </div>
+      {deleteTarget && (
+        <DeleteSessionDialog
+          session={deleteTarget}
+          deleting={deleting}
+          onCancel={() => {
+            if (!deleting) setDeleteTarget(null)
+          }}
+          onConfirm={() => void confirmDelete()}
+        />
+      )}
     </aside>
   )
 }

@@ -33,6 +33,7 @@ const api: OhMyCcApi = {
   renameSession: (id: string, title: string) => ipcRenderer.invoke(IPC.renameSession, id, title) as Promise<void>,
   setArchived: (id: string, archived: boolean) =>
     ipcRenderer.invoke(IPC.setArchived, id, archived) as Promise<void>,
+  deleteSession: (id: string) => ipcRenderer.invoke(IPC.deleteSession, id) as Promise<void>,
   onHostEvent: (listener: (event: HostEvent) => void) => {
     const wrapped = (_event: Electron.IpcRendererEvent, payload: HostEvent) => listener(payload)
     ipcRenderer.on(IPC.hostEvent, wrapped)

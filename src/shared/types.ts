@@ -176,6 +176,7 @@ export type PermissionDecision = 'allow' | 'allow_always' | 'deny'
 
 export type HostEvent =
   | { type: 'session:upsert'; session: SessionSummary }
+  | { type: 'session:removed'; sessionId: string }
   | { type: 'sessions'; sessions: SessionSummary[] }
   | { type: 'session:event'; sessionId: string; event: UiEvent }
   | { type: 'session:streaming'; sessionId: string; streaming: StreamingDraft | null }
@@ -203,5 +204,6 @@ export interface OhMyCcApi {
   ): Promise<void>
   renameSession(id: string, title: string): Promise<void>
   setArchived(id: string, archived: boolean): Promise<void>
+  deleteSession(id: string): Promise<void>
   onHostEvent(listener: (event: HostEvent) => void): () => void
 }
