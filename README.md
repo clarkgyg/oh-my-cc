@@ -95,6 +95,8 @@ pnpm smoke:interrupt
 
 ## 环境变量
 
+支持的键名和说明见 [`.env.example`](.env.example)。该文件只有键名与注释，不含真实值；`.env` 和 `.env.*` 已被 `.gitignore` 忽略。应用直接从进程环境读取变量，不会自动加载 `.env`，需要时请通过 shell 或启动脚本注入。
+
 | 变量 | 用途 |
 |---|---|
 | `OH_MY_CC_CLAUDE_EXE` | 显式指定原生 `claude.exe` |
