@@ -8,6 +8,7 @@ export interface StoredSessionMeta {
   createdAt: number
   updatedAt: number
   model?: string
+  requestedModel?: string
   permissionMode?: SdkPermissionMode
   title?: string
   customTitle?: string

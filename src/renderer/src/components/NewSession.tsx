@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronDown, FolderOpen, Sparkles } from 'lucide-react'
-import type { UiPermissionMode } from '@shared/types'
+import type { ModelOption, UiPermissionMode } from '@shared/types'
 import { useAppStore } from '../store'
-import { basename } from '../lib/format'
+import { basename, normalizeError } from '../lib/format'
 import { Composer } from './Composer'
 import { ModeMenu, nextEnabledMode } from './ModeMenu'
+import { ModelMenu } from './ModelMenu'
 
 export function NewSession() {
   const settings = useAppStore((state) => state.settings)
@@ -14,8 +15,41 @@ export function NewSession() {
 
   const [cwd, setCwd] = useState(settings.lastFolder ?? '')
   const [mode, setMode] = useState<UiPermissionMode>('default')
+  const [model, setModel] = useState<string | undefined>(undefined)
+  const [models, setModels] = useState<ModelOption[]>([])
+  const [modelsLoading, setModelsLoading] = useState(false)
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    setModel(undefined)
+    setModels([])
+    if (!cwd) {
+      setModelsLoading(false)
+      return () => {
+        alive = false
+      }
+    }
+    setModelsLoading(true)
+    window.ohMyCc
+      .getModelCatalog(cwd)
+      .then((list) => {
+        if (alive) setModels(list)
+      })
+      .catch((error) => {
+        if (alive) {
+          setModels([])
+          toast(normalizeError(error), 'error')
+        }
+      })
+      .finally(() => {
+        if (alive) setModelsLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [cwd, toast])
 
   const pickFolder = async () => {
     try {
@@ -34,7 +68,7 @@ export function NewSession() {
     }
     if (!text.trim()) return
     setSending(true)
-    const id = await createSession({ cwd, permissionMode: mode, text: text.trim() })
+    const id = await createSession({ cwd, permissionMode: mode, model, text: text.trim() })
     if (id) setText('')
     setSending(false)
   }
@@ -77,6 +111,13 @@ export function NewSession() {
                 onChange={(next) => setMode(next)}
                 allowBypass={settings.allowBypassPermissions}
               />
+              <ModelMenu
+                models={models}
+                value={model}
+                loading={modelsLoading}
+                disabled={!cwd}
+                onChange={(next) => setModel(next)}
+              />
             </>
           }
         />
@@ -85,7 +126,7 @@ export function NewSession() {
           <span className="dot-separator">·</span>
           <span>{runtime.claudeVersion ? `Claude Code ${runtime.claudeVersion.replace(/\s*\(Claude Code\)\s*$/i, '')}` : 'Claude Code 未就绪'}</span>
           <span className="dot-separator">·</span>
-          <span>模型跟随本机配置</span>
+          <span>模型列表来自本机 Claude Code 配置</span>
         </div>
       </div>
     </div>

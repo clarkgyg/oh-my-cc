@@ -17,7 +17,8 @@
     "smoke:ui": "node scripts/ui-smoke.mjs",
     "smoke:interrupt": "node scripts/interrupt-smoke.mjs",
     "smoke:delete": "tsx scripts/delete-smoke.ts",
-    "smoke:delete:ui": "node scripts/delete-ui-smoke.mjs"
+    "smoke:delete:ui": "node scripts/delete-ui-smoke.mjs",
+    "smoke:model:ui": "node scripts/model-ui-smoke.mjs"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.353",

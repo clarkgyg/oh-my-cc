@@ -5,6 +5,7 @@ import type {
   BootstrapData,
   CreateSessionInput,
   HostEvent,
+  ModelOption,
   OhMyCcApi,
   PermissionDecision,
   SdkPermissionMode,
@@ -28,6 +29,7 @@ const api: OhMyCcApi = {
   setPermissionMode: (id: string, mode: UiPermissionMode) =>
     ipcRenderer.invoke(IPC.setPermissionMode, id, mode) as Promise<SdkPermissionMode>,
   setModel: (id: string, model: string) => ipcRenderer.invoke(IPC.setModel, id, model) as Promise<void>,
+  getModelCatalog: (cwd?: string) => ipcRenderer.invoke(IPC.getModelCatalog, cwd) as Promise<ModelOption[]>,
   respondPermission: (id: string, requestId: string, decision: PermissionDecision, message?: string) =>
     ipcRenderer.invoke(IPC.respondPermission, id, requestId, decision, message) as Promise<void>,
   renameSession: (id: string, title: string) => ipcRenderer.invoke(IPC.renameSession, id, title) as Promise<void>,

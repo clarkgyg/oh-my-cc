@@ -15,6 +15,8 @@ export interface ModelOption {
   value: string
   displayName: string
   description?: string
+  /** Concrete model id this option resolves to, as reported by Claude Code. */
+  resolvedModel?: string
   supportsAutoMode?: boolean
 }
 
@@ -28,6 +30,8 @@ export interface SessionSummary {
   archived?: boolean
   status: SessionStatus
   model?: string
+  /** Model value explicitly chosen by the user; undefined means follow config. */
+  requestedModel?: string
   permissionMode?: SdkPermissionMode
   totalCostUsd?: number
   lastPrompt?: string
@@ -37,6 +41,8 @@ export interface SessionSummary {
 
 export interface SessionRuntimeInfo {
   model?: string
+  /** Model value explicitly chosen by the user; undefined means follow config. */
+  requestedModel?: string
   permissionMode?: SdkPermissionMode
   claudeCodeVersion?: string
   tools?: string[]
@@ -179,6 +185,7 @@ export type HostEvent =
   | { type: 'session:removed'; sessionId: string }
   | { type: 'sessions'; sessions: SessionSummary[] }
   | { type: 'session:event'; sessionId: string; event: UiEvent }
+  | { type: 'session:info'; sessionId: string; info: SessionRuntimeInfo }
   | { type: 'session:streaming'; sessionId: string; streaming: StreamingDraft | null }
   | { type: 'session:permissions'; sessionId: string; pending: PendingPermission[] }
   | { type: 'settings'; settings: AppSettings }
@@ -196,6 +203,7 @@ export interface OhMyCcApi {
   interrupt(id: string): Promise<void>
   setPermissionMode(id: string, mode: UiPermissionMode): Promise<SdkPermissionMode>
   setModel(id: string, model: string): Promise<void>
+  getModelCatalog(cwd?: string): Promise<ModelOption[]>
   respondPermission(
     id: string,
     requestId: string,

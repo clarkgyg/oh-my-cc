@@ -1,0 +1,121 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Check, ChevronDown, Cpu } from 'lucide-react'
+import type { ModelOption } from '@shared/types'
+
+export function modelDisplayName(model: ModelOption): string {
+  if (model.value === 'default') return '跟随本机配置'
+  return model.displayName || model.value
+}
+
+export function modelDescription(model: ModelOption): string | undefined {
+  if (model.value === 'default') {
+    const current = /currently\s+([^)]+)/i.exec(model.description ?? '')?.[1]
+    return current ? `使用本机 Claude Code 的默认模型（当前：${current}）` : '使用本机 Claude Code 的默认模型'
+  }
+  return model.description
+}
+
+function selectedOption(models: ModelOption[], value?: string, actualModel?: string): ModelOption | undefined {
+  if (value) return models.find((model) => model.value === value)
+  if (actualModel) {
+    const matches = models.filter((model) => model.value === actualModel || model.resolvedModel === actualModel)
+    return matches.find((model) => model.value === 'default') ?? matches[0]
+  }
+  return models.find((model) => model.value === 'default')
+}
+
+interface ModelMenuProps {
+  models: ModelOption[]
+  /** Explicitly selected model value from local Claude Code's enumeration. */
+  value?: string
+  /** Actual resolved model reported by the SDK init event. */
+  actualModel?: string
+  loading?: boolean
+  disabled?: boolean
+  onChange: (value: string) => void | Promise<void>
+}
+
+export function ModelMenu({ models, value, actualModel, loading = false, disabled = false, onChange }: ModelMenuProps) {
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [open])
+
+  const requested = useMemo(() => (value ? models.find((model) => model.value === value) : undefined), [models, value])
+  const active = useMemo(() => selectedOption(models, value, actualModel), [models, value, actualModel])
+  const label = loading
+    ? '读取模型…'
+    : requested
+      ? modelDisplayName(requested)
+      : actualModel ?? (value || '跟随配置')
+  const unavailable = models.length === 0
+
+  return (
+    <div className="model-menu" ref={rootRef}>
+      <button
+        type="button"
+        className="mode-trigger model-trigger"
+        disabled={disabled || loading || unavailable}
+        onClick={() => setOpen((current) => !current)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={label}
+      >
+        <Cpu size={14} />
+        <span className="model-trigger-label">{label}</span>
+        <ChevronDown size={13} />
+      </button>
+
+      {open && (
+        <div className="model-popover" role="menu" aria-label="选择模型">
+          <div className="model-popover-head">
+            <span>模型</span>
+            <span>来自本机 Claude Code 配置</span>
+          </div>
+          {models.map((model) => {
+            const isActive = active?.value === model.value
+            const description = modelDescription(model)
+            return (
+              <button
+                key={model.value}
+                type="button"
+                role="menuitemradio"
+                aria-checked={isActive}
+                className={`model-option ${isActive ? 'is-active' : ''}`}
+                onClick={() => {
+                  setOpen(false)
+                  void onChange(model.value)
+                }}
+              >
+                <span className="model-option-text">
+                  <span className="model-option-name">
+                    {modelDisplayName(model)}
+                    {model.value !== 'default' && model.value !== model.displayName && (
+                      <span className="model-option-alias">{model.value}</span>
+                    )}
+                  </span>
+                  {description && <span className="model-option-desc">{description}</span>}
+                </span>
+                {isActive && <Check size={15} />}
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}

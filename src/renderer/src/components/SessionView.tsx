@@ -1,21 +1,19 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
-  Check,
-  ChevronDown,
-  Cpu,
   FolderOpen,
   GitBranch,
   LoaderCircle,
   PanelRightClose,
   PanelRightOpen,
 } from 'lucide-react'
-import type { SdkPermissionMode, SessionDetail, UiPermissionMode } from '@shared/types'
+import type { ModelOption, SdkPermissionMode, SessionDetail, UiPermissionMode } from '@shared/types'
 import { useAppStore } from '../store'
-import { basename } from '../lib/format'
+import { basename, normalizeError } from '../lib/format'
 import { Composer } from './Composer'
 import { DetailsRail } from './DetailsRail'
 import { DiffDrawer } from './DiffDrawer'
 import { ModeMenu, nextEnabledMode } from './ModeMenu'
+import { ModelMenu } from './ModelMenu'
 import { Timeline } from './Timeline'
 
 export function SessionView({ detail }: { detail: SessionDetail }) {
@@ -24,21 +22,49 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
   const interrupt = useAppStore((state) => state.interrupt)
   const setMode = useAppStore((state) => state.setMode)
   const setModel = useAppStore((state) => state.setModel)
+  const toast = useAppStore((state) => state.toast)
 
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [railOpen, setRailOpen] = useState(true)
   const [diffOpen, setDiffOpen] = useState(false)
   const [diffPath, setDiffPath] = useState<string | undefined>(undefined)
-  const [modelOpen, setModelOpen] = useState(false)
+  const [catalog, setCatalog] = useState<ModelOption[]>(detail.info.models ?? [])
+  const [modelsLoading, setModelsLoading] = useState(false)
 
   const summary = detail.summary
   const info = detail.info
   const currentMode = (info.permissionMode ?? summary.permissionMode ?? 'default') as SdkPermissionMode
   const currentUiMode = (currentMode === 'dontAsk' ? 'default' : currentMode) as UiPermissionMode
-  const modelLabel =
-    info.models?.find((model) => model.value === info.model)?.displayName ?? info.model ?? '跟随配置'
   const running = summary.status === 'running' || summary.status === 'awaiting_permission'
+
+  useEffect(() => {
+    let alive = true
+    setModelsLoading(true)
+    window.ohMyCc
+      .getModelCatalog(summary.cwd)
+      .then((models) => {
+        if (!alive) return
+        // The catalog endpoint reads the full local enumeration for this
+        // folder. The runtime's supportedModels() list can be shorter once a
+        // specific model has been requested, so merge both without dropping
+        // any entry reported by either source.
+        const merged = [...models]
+        for (const model of detail.info.models ?? []) {
+          if (!merged.some((item) => item.value === model.value)) merged.push(model)
+        }
+        setCatalog(merged)
+      })
+      .catch((error) => {
+        if (alive) toast(normalizeError(error), 'error')
+      })
+      .finally(() => {
+        if (alive) setModelsLoading(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [summary.cwd, detail.info.models, toast])
 
   const send = async () => {
     if (sending || !text.trim()) return
@@ -61,8 +87,6 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
         : summary.status === 'error'
           ? '出错'
           : ''
-
-  const modelOptions = useMemo(() => info.models ?? [], [info.models])
 
   return (
     <div className="session-view">
@@ -128,48 +152,13 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
                     allowBypass={settings.allowBypassPermissions}
                     autoSupported={info.autoModeSupported}
                   />
-                  <div className="model-menu">
-                    <button
-                      type="button"
-                      className="mode-trigger model-trigger"
-                      disabled={modelOptions.length === 0}
-                      onClick={() => setModelOpen((value) => !value)}
-                      title={info.model ?? '跟随本机 Claude Code 配置'}
-                    >
-                      <Cpu size={14} />
-                      <span className="model-trigger-label">{modelLabel}</span>
-                      <ChevronDown size={13} />
-                    </button>
-                    {modelOpen && (
-                      <>
-                        <div className="menu-backdrop" onClick={() => setModelOpen(false)} />
-                        <div className="model-popover" role="menu" aria-label="选择模型">
-                          {modelOptions.map((model) => {
-                            const active = model.value === info.model
-                            return (
-                              <button
-                                key={model.value}
-                                type="button"
-                                role="menuitemradio"
-                                aria-checked={active}
-                                className={`model-option ${active ? 'is-active' : ''}`}
-                                onClick={() => {
-                                  setModelOpen(false)
-                                  void setModel(model.value)
-                                }}
-                              >
-                                <span className="model-option-text">
-                                  <span className="model-option-name">{model.displayName}</span>
-                                  {model.description && <span className="model-option-desc">{model.description}</span>}
-                                </span>
-                                {active && <Check size={15} />}
-                              </button>
-                            )
-                          })}
-                        </div>
-                      </>
-                    )}
-                  </div>
+                  <ModelMenu
+                    models={catalog}
+                    value={info.requestedModel ?? summary.requestedModel}
+                    actualModel={info.model}
+                    loading={modelsLoading}
+                    onChange={(model) => void setModel(model)}
+                  />
                 </>
               }
             />

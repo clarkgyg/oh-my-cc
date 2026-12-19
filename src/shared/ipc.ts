@@ -11,6 +11,7 @@ export const IPC = {
   interrupt: 'session:interrupt',
   setPermissionMode: 'session:setMode',
   setModel: 'session:setModel',
+  getModelCatalog: 'models:list',
   respondPermission: 'session:respondPermission',
   renameSession: 'session:rename',
   setArchived: 'session:setArchived',

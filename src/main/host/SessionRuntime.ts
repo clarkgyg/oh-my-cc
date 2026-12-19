@@ -119,6 +119,7 @@ export class SessionRuntime {
     this.deps = deps
     this.info = {
       model: deps.model,
+      requestedModel: deps.model,
       permissionMode: deps.initialMode,
     }
     this.exitPromise = new Promise<void>((resolve) => {
@@ -296,12 +297,12 @@ export class SessionRuntime {
 
   async setModel(model: string): Promise<void> {
     if (!this.queryInstance) {
-      this.info = { ...this.info, model }
+      this.info = { ...this.info, requestedModel: model }
       this.deps.handlers.onInfo(this.info)
       return
     }
     await this.queryInstance.setModel(model)
-    this.info = { ...this.info, model }
+    this.info = { ...this.info, requestedModel: model }
     this.refreshAutoSupport()
     this.deps.handlers.onInfo(this.info)
   }
@@ -309,7 +310,9 @@ export class SessionRuntime {
   private refreshAutoSupport(): void {
     const models = this.info.models
     if (!models || models.length === 0) return
-    const current = models.find((m) => m.value === this.info.model)
+    const current =
+      models.find((m) => m.value === this.info.requestedModel) ??
+      models.find((m) => m.value === this.info.model || m.resolvedModel === this.info.model)
     if (current) this.info = { ...this.info, autoModeSupported: current.supportsAutoMode !== false }
   }
 
@@ -431,10 +434,13 @@ export class SessionRuntime {
             value: model.value,
             displayName: model.displayName,
             description: model.description,
+            resolvedModel: model.resolvedModel,
             supportsAutoMode: model.supportsAutoMode,
           }))
           this.info = { ...this.info, models: mapped }
-          const current = mapped.find((m) => m.value === this.info.model)
+          const current =
+            mapped.find((m) => m.value === this.info.requestedModel) ??
+            mapped.find((m) => m.value === this.info.model || m.resolvedModel === this.info.model)
           if (current) this.info = { ...this.info, autoModeSupported: current.supportsAutoMode !== false }
           this.deps.handlers.onInfo(this.info)
         })

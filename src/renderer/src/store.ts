@@ -200,6 +200,20 @@ export const useAppStore = create<AppState>()((set, get) => ({
     if (!id) return
     try {
       await window.ohMyCc.setModel(id, model)
+      set((state) => {
+        const detail = state.details[id]
+        if (!detail) return state
+        return {
+          details: {
+            ...state.details,
+            [id]: {
+              ...detail,
+              info: { ...detail.info, requestedModel: model },
+              summary: { ...detail.summary, requestedModel: model },
+            },
+          },
+        }
+      })
     } catch (error) {
       get().toast(normalizeError(error), 'error')
     }
@@ -330,6 +344,19 @@ export const useAppStore = create<AppState>()((set, get) => ({
           details: {
             ...state.details,
             [event.sessionId]: { ...detail, streaming: event.streaming },
+          },
+        }
+      })
+      return
+    }
+    if (event.type === 'session:info') {
+      set((state) => {
+        const detail = state.details[event.sessionId]
+        if (!detail) return state
+        return {
+          details: {
+            ...state.details,
+            [event.sessionId]: { ...detail, info: { ...detail.info, ...event.info } },
           },
         }
       })

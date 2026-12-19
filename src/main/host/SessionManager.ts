@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import {
   archiveSession,
@@ -7,10 +8,12 @@ import {
   getSessionInfo,
   getSessionMessages,
   listSessions,
+  query,
   renameSession,
   unarchiveSession,
   type SDKSessionInfo,
   type SessionMessage,
+  type SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk'
 import type {
   AppSettings,
@@ -69,6 +72,15 @@ function emptyState(): SessionState {
   }
 }
 
+function idlePrompt(): AsyncIterable<SDKUserMessage> {
+  return {
+    [Symbol.asyncIterator]: () => ({
+      next: () => new Promise<IteratorResult<SDKUserMessage>>(() => undefined),
+      return: () => Promise.resolve({ value: undefined as unknown as SDKUserMessage, done: true }),
+    }),
+  }
+}
+
 function upsert(state: SessionState, event: UiEvent): void {
   const existing = state.index.get(event.id)
   if (existing) {
@@ -108,6 +120,8 @@ export class SessionManager {
   private readonly states = new Map<string, SessionState>()
   private readonly runtimes = new Map<string, SessionRuntime>()
   private readonly sdkInfos = new Map<string, SDKSessionInfo>()
+  private readonly modelCatalogCache = new Map<string, { checkedAt: number; models: ModelOption[] }>()
+  private readonly modelCatalogPending = new Map<string, Promise<ModelOption[]>>()
 
   constructor(deps: SessionManagerDeps) {
     this.deps = deps
@@ -190,6 +204,8 @@ export class SessionManager {
       archived: meta?.archived ?? info?.archived ?? existing?.archived ?? false,
       status,
       model: this.states.get(id)?.info.model ?? existing?.model ?? meta?.model,
+      requestedModel:
+        this.states.get(id)?.info.requestedModel ?? existing?.requestedModel ?? meta?.requestedModel,
       permissionMode: this.states.get(id)?.info.permissionMode ?? existing?.permissionMode ?? meta?.permissionMode,
       totalCostUsd: meta?.totalCostUsd ?? existing?.totalCostUsd,
       lastPrompt: meta?.lastPrompt ?? existing?.lastPrompt,
@@ -263,6 +279,7 @@ export class SessionManager {
     state.info = {
       ...state.info,
       model: state.info.model ?? meta?.model,
+      requestedModel: state.info.requestedModel ?? meta?.requestedModel,
       permissionMode: state.info.permissionMode ?? meta?.permissionMode,
     }
     return state
@@ -415,7 +432,7 @@ export class SessionManager {
       cwd: summary.cwd,
       claudeExe,
       initialMode: state.info.permissionMode ?? summary.permissionMode ?? 'default',
-      model: state.info.model ?? summary.model,
+      model: state.info.requestedModel ?? meta.requestedModel ?? state.info.model ?? summary.model,
       resume: meta.started === true || Boolean(this.sdkInfos.get(id)),
       handlers: {
         onEvent: (event) => this.handleRuntimeEvent(id, event),
@@ -448,6 +465,7 @@ export class SessionManager {
           if (current) current.info = { ...current.info, ...info }
           if (summaryNow) {
             if (info.model) summaryNow.model = info.model
+            if (info.requestedModel !== undefined) summaryNow.requestedModel = info.requestedModel
             if (info.permissionMode) summaryNow.permissionMode = info.permissionMode
           }
           if (info.claudeCodeVersion || info.tools || info.slashCommands) {
@@ -455,8 +473,10 @@ export class SessionManager {
             if (summaryNow) summaryNow.resumable = true
           }
           if (info.model) meta.model = info.model
+          if (info.requestedModel !== undefined) meta.requestedModel = info.requestedModel
           if (info.permissionMode) meta.permissionMode = info.permissionMode
           this.saveMeta()
+          this.deps.broadcast({ type: 'session:info', sessionId: id, info: { ...(current?.info ?? info) } })
           this.emitSummary(id)
         },
         onStatus: (status) => {
@@ -543,7 +563,7 @@ export class SessionManager {
       cwd,
       createdAt: now,
       updatedAt: now,
-      model: input.model?.trim() || undefined,
+      requestedModel: input.model?.trim() || undefined,
       permissionMode: input.permissionMode as SdkPermissionMode,
       title: makeTitle(text),
       lastPrompt: text,
@@ -561,6 +581,7 @@ export class SessionManager {
       updatedAt: now,
       status: 'idle',
       model: meta.model,
+      requestedModel: meta.requestedModel,
       permissionMode: meta.permissionMode,
       lastPrompt: text,
       archived: false,
@@ -568,7 +589,7 @@ export class SessionManager {
     }
     this.summaries.set(id, summary)
     const state = emptyState()
-    state.info = { model: meta.model, permissionMode: meta.permissionMode }
+    state.info = { requestedModel: meta.requestedModel, permissionMode: meta.permissionMode }
     this.states.set(id, state)
     this.emitSummary(id)
     this.deps.broadcast({ type: 'sessions', sessions: this.listSessions() })
@@ -621,16 +642,84 @@ export class SessionManager {
     await this.ensureState(id)
     const runtime = this.runtimes.get(id)
     if (runtime) await runtime.setModel(model)
-    else {
-      const state = this.states.get(id)
-      if (state) state.info = { ...state.info, model }
-    }
+    const state = this.states.get(id)
+    if (state) state.info = { ...state.info, requestedModel: model }
     const meta = this.ensureMeta(id)
-    meta.model = model
+    meta.requestedModel = model
     this.saveMeta()
     const summary = this.summaries.get(id)
-    if (summary) summary.model = model
+    if (summary) summary.requestedModel = model
     this.emitSummary(id)
+  }
+
+  /**
+   * Returns the model enumeration reported by the local Claude Code CLI for a
+   * working directory. A short-lived SDK query is used only to read
+   * supportedModels(); no user message is sent and no model turn is started.
+   */
+  async getModelCatalog(cwd?: string): Promise<ModelOption[]> {
+    const claudeExe = this.deps.getClaudeExe()
+    if (!claudeExe) throw new Error('没有找到原生 Claude Code 可执行文件（claude.exe）。')
+    let target = cwd?.trim() || os.homedir()
+    try {
+      if (!fs.statSync(target).isDirectory()) target = os.homedir()
+    } catch {
+      target = os.homedir()
+    }
+    const key = target.toLowerCase()
+    const cached = this.modelCatalogCache.get(key)
+    if (cached && Date.now() - cached.checkedAt < 60_000) return cached.models
+    const pending = this.modelCatalogPending.get(key)
+    if (pending) return pending
+
+    const promise = this.loadModelCatalog(target, claudeExe)
+      .then((models) => {
+        this.modelCatalogCache.set(key, { checkedAt: Date.now(), models })
+        return models
+      })
+      .finally(() => {
+        this.modelCatalogPending.delete(key)
+      })
+    this.modelCatalogPending.set(key, promise)
+    return promise
+  }
+
+  private async loadModelCatalog(cwd: string, claudeExe: string): Promise<ModelOption[]> {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 20_000)
+    let catalogQuery: ReturnType<typeof query> | null = null
+    try {
+      catalogQuery = query({
+        prompt: idlePrompt(),
+        options: {
+          cwd,
+          pathToClaudeCodeExecutable: claudeExe,
+          settingSources: ['user', 'project', 'local'],
+          permissionMode: 'default',
+          abortController: controller,
+          stderr: () => undefined,
+        },
+      })
+      const models = await catalogQuery.supportedModels()
+      return models.map((model) => ({
+        value: model.value,
+        displayName: model.displayName,
+        description: model.description,
+        resolvedModel: model.resolvedModel,
+        supportsAutoMode: model.supportsAutoMode,
+      }))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (controller.signal.aborted) throw new Error('读取本机模型列表超时，请稍后重试。')
+      throw new Error(`读取本机 Claude Code 模型列表失败：${message}`)
+    } finally {
+      clearTimeout(timer)
+      try {
+        catalogQuery?.close?.()
+      } catch {
+        // The short-lived catalog process is going away.
+      }
+    }
   }
 
   async respondPermission(
