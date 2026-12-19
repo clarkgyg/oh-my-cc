@@ -1,0 +1,18 @@
+export const IPC = {
+  bootstrap: 'app:bootstrap',
+  chooseFolder: 'app:chooseFolder',
+  getSettings: 'app:getSettings',
+  updateSettings: 'app:updateSettings',
+  openPath: 'app:openPath',
+  createSession: 'session:create',
+  getSession: 'session:get',
+  listSessions: 'session:list',
+  sendMessage: 'session:send',
+  interrupt: 'session:interrupt',
+  setPermissionMode: 'session:setMode',
+  setModel: 'session:setModel',
+  respondPermission: 'session:respondPermission',
+  renameSession: 'session:rename',
+  setArchived: 'session:setArchived',
+  hostEvent: 'host:event',
+} as const

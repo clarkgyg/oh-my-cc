@@ -1,0 +1,241 @@
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, shell } from 'electron'
+import fs from 'node:fs'
+import path from 'node:path'
+import { IPC } from '../shared/ipc'
+import type {
+  AppSettings,
+  BootstrapData,
+  CreateSessionInput,
+  HostEvent,
+  PermissionDecision,
+  UiPermissionMode,
+} from '../shared/types'
+import { resolveClaude, type ResolvedClaude } from './host/claude'
+import { SessionManager } from './host/SessionManager'
+import { AppStore } from './host/store'
+
+let mainWindow: BrowserWindow | null = null
+let manager: SessionManager | null = null
+let settings: AppSettings
+let claudeInfo: ResolvedClaude
+
+// Local UI smoke tests can attach a Chrome DevTools Protocol client to our own
+// renderer. This is opt-in only and never enabled in normal use.
+if (process.env.OH_MY_CC_REMOTE_DEBUG_PORT) {
+  app.commandLine.appendSwitch('remote-debugging-port', process.env.OH_MY_CC_REMOTE_DEBUG_PORT)
+}
+
+const singleInstance = app.requestSingleInstanceLock()
+if (!singleInstance) {
+  app.quit()
+}
+
+function sendEvent(event: HostEvent): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(IPC.hostEvent, event)
+  }
+}
+
+function refreshClaude(): void {
+  claudeInfo = resolveClaude(settings.claudeExecutablePath)
+}
+
+function preloadPath(): string {
+  const base = path.join(app.getAppPath(), 'out', 'preload')
+  for (const name of ['index.mjs', 'index.js', 'index.cjs']) {
+    const candidate = path.join(base, name)
+    if (fs.existsSync(candidate)) return candidate
+  }
+  return path.join(base, 'index.mjs')
+}
+
+function createWindow(): void {
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 920,
+    minWidth: 1080,
+    minHeight: 700,
+    show: false,
+    autoHideMenuBar: true,
+    backgroundColor: '#161513',
+    title: 'oh-my-cc',
+    webPreferences: {
+      preload: preloadPath(),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  })
+
+  mainWindow.on('ready-to-show', () => mainWindow?.show())
+  mainWindow.on('closed', () => {
+    mainWindow = null
+  })
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+
+  if (process.env.ELECTRON_RENDERER_URL) {
+    void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
+  } else {
+    void mainWindow.loadFile(path.join(app.getAppPath(), 'out', 'renderer', 'index.html'))
+  }
+
+  if (process.env.OH_MY_CC_DEVTOOLS === '1') {
+    mainWindow.webContents.openDevTools({ mode: 'detach' })
+  }
+}
+
+function registerIpc(): void {
+  ipcMain.handle(IPC.bootstrap, async (): Promise<BootstrapData> => {
+    if (!manager) throw new Error('Host 尚未初始化。')
+    const sessions = await manager.bootstrap()
+    refreshClaude()
+    return {
+      sessions,
+      settings,
+      runtime: {
+        claudePath: claudeInfo.path,
+        claudeVersion: claudeInfo.version,
+        error: claudeInfo.error,
+      },
+      appVersion: app.getVersion(),
+    }
+  })
+
+  ipcMain.handle(IPC.chooseFolder, async (): Promise<string | null> => {
+    const options: Electron.OpenDialogOptions = {
+      title: '选择项目文件夹',
+      defaultPath: settings.lastFolder ?? undefined,
+      properties: ['openDirectory', 'createDirectory'],
+    }
+    const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+    if (result.canceled || result.filePaths.length === 0) return null
+    const chosen = result.filePaths[0]
+    settings = { ...settings, lastFolder: chosen }
+    manager?.getStore().saveSettings(settings)
+    sendEvent({ type: 'settings', settings })
+    return chosen
+  })
+
+  ipcMain.handle(IPC.getSettings, async (): Promise<AppSettings> => settings)
+
+  ipcMain.handle(IPC.updateSettings, async (_event, patch: Partial<AppSettings>): Promise<AppSettings> => {
+    settings = {
+      ...settings,
+      ...patch,
+      allowBypassPermissions:
+        typeof patch.allowBypassPermissions === 'boolean'
+          ? patch.allowBypassPermissions
+          : settings.allowBypassPermissions,
+      claudeExecutablePath:
+        patch.claudeExecutablePath !== undefined ? patch.claudeExecutablePath : settings.claudeExecutablePath,
+      lastFolder: patch.lastFolder !== undefined ? patch.lastFolder : settings.lastFolder,
+    }
+    manager?.getStore().saveSettings(settings)
+    refreshClaude()
+    sendEvent({ type: 'settings', settings })
+    return settings
+  })
+
+  ipcMain.handle(IPC.openPath, async (_event, target: string): Promise<string> => {
+    if (typeof target !== 'string' || !target.trim()) return '路径为空。'
+    if (!fs.existsSync(target)) return '路径不存在。'
+    return shell.openPath(target)
+  })
+
+  ipcMain.handle(IPC.listSessions, async () => manager?.listSessions() ?? [])
+
+  ipcMain.handle(IPC.getSession, async (_event, id: string) => {
+    if (!manager) throw new Error('Host 尚未初始化。')
+    return manager.getDetail(id)
+  })
+
+  ipcMain.handle(IPC.createSession, async (_event, input: CreateSessionInput) => {
+    if (!manager) throw new Error('Host 尚未初始化。')
+    return manager.createSession(input)
+  })
+
+  ipcMain.handle(IPC.sendMessage, async (_event, id: string, text: string) => {
+    if (!manager) throw new Error('Host 尚未初始化。')
+    await manager.sendMessage(id, text)
+  })
+
+  ipcMain.handle(IPC.interrupt, async (_event, id: string) => {
+    if (!manager) throw new Error('Host 尚未初始化。')
+    await manager.interrupt(id)
+  })
+
+  ipcMain.handle(IPC.setPermissionMode, async (_event, id: string, mode: UiPermissionMode) => {
+    if (!manager) throw new Error('Host 尚未初始化。')
+    return manager.setPermissionMode(id, mode)
+  })
+
+  ipcMain.handle(IPC.setModel, async (_event, id: string, model: string) => {
+    if (!manager) throw new Error('Host 尚未初始化。')
+    await manager.setModel(id, model)
+  })
+
+  ipcMain.handle(
+    IPC.respondPermission,
+    async (_event, id: string, requestId: string, decision: PermissionDecision, message?: string) => {
+      if (!manager) throw new Error('Host 尚未初始化。')
+      await manager.respondPermission(id, requestId, decision, message)
+    },
+  )
+
+  ipcMain.handle(IPC.renameSession, async (_event, id: string, title: string) => {
+    if (!manager) throw new Error('Host 尚未初始化。')
+    await manager.renameSession(id, title)
+  })
+
+  ipcMain.handle(IPC.setArchived, async (_event, id: string, archived: boolean) => {
+    if (!manager) throw new Error('Host 尚未初始化。')
+    await manager.setArchived(id, archived)
+  })
+}
+
+app.on('second-instance', () => {
+  if (mainWindow) {
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.focus()
+  }
+})
+
+app.whenReady().then(() => {
+  app.setAppUserModelId('com.ohmycc.desktop')
+  const dataDir = process.env.OH_MY_CC_DATA_DIR || app.getPath('userData')
+  settings = new AppStore(dataDir).loadSettings()
+  refreshClaude()
+
+  manager = new SessionManager({
+    dataDir,
+    getClaudeExe: () => claudeInfo.path,
+    broadcast: sendEvent,
+    notify: (kind, title, body) => {
+      if (!Notification.isSupported()) return
+      if (mainWindow && mainWindow.isFocused()) return
+      const notification = new Notification({ title, body })
+      notification.on('click', () => {
+        if (!mainWindow) return
+        if (mainWindow.isMinimized()) mainWindow.restore()
+        mainWindow.show()
+        mainWindow.focus()
+      })
+      notification.show()
+    },
+  })
+
+  registerIpc()
+  Menu.setApplicationMenu(null)
+  createWindow()
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})
+
+app.on('before-quit', () => {
+  manager?.disposeAll()
+})

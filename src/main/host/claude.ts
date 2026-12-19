@@ -1,0 +1,115 @@
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+export interface ResolvedClaude {
+  path: string | null
+  version: string | null
+  error?: string
+}
+
+function readShimCandidates(shimPath: string): string[] {
+  const found: string[] = []
+  try {
+    const content = fs.readFileSync(shimPath, 'utf8')
+    const literal = content.match(/[A-Za-z]:\\[^\r\n"']*?claude\.exe/gi) ?? []
+    found.push(...literal.map((p) => p.replace(/%dp0%|%~dp0/gi, path.dirname(shimPath))))
+  } catch {
+    // A missing or unreadable shim is simply skipped.
+  }
+  const dir = path.dirname(shimPath)
+  found.push(
+    path.join(dir, 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe'),
+    path.join(dir, '..', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe'),
+  )
+  return found
+}
+
+function whereClaude(): string[] {
+  try {
+    const output = execFileSync('where.exe', ['claude'], {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 5000,
+    })
+    return output
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Finds a real native Claude Code executable. We deliberately never return the
+ * npm `.cmd` shim: Node/Electron should spawn the native exe directly, not go
+ * through a shell.
+ */
+export function findClaudeExecutable(override?: string | null): { path: string | null; error?: string } {
+  const candidates: string[] = []
+  const add = (value: string | null | undefined) => {
+    if (value && value.trim()) candidates.push(value.trim().replace(/^"|"$/g, ''))
+  }
+
+  add(override)
+  add(process.env.OH_MY_CC_CLAUDE_EXE)
+
+  const home = os.homedir()
+  add(path.join(home, '.local', 'bin', 'claude.exe'))
+
+  for (const found of whereClaude()) {
+    const ext = path.extname(found).toLowerCase()
+    if (ext === '.exe') {
+      add(found)
+    } else if (ext === '.cmd' || ext === '.bat' || ext === '.ps1') {
+      for (const candidate of readShimCandidates(found)) add(candidate)
+      // Also look for a sibling native exe next to a `.cmd` shim.
+      const sibling = found.replace(/\.(cmd|bat|ps1)$/i, '.exe')
+      add(sibling)
+    }
+  }
+
+  const npmDefault = path.join(process.env.APPDATA ?? '', 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe')
+  add(npmDefault)
+
+  const seen = new Set<string>()
+  for (const raw of candidates) {
+    const normalized = path.resolve(raw)
+    const key = normalized.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    try {
+      if (!normalized.toLowerCase().endsWith('.exe')) continue
+      if (!fs.existsSync(normalized) || !fs.statSync(normalized).isFile()) continue
+      return { path: normalized }
+    } catch {
+      // Keep looking.
+    }
+  }
+
+  return {
+    path: null,
+    error:
+      '没有找到原生 Claude Code 可执行文件（claude.exe）。请确认 Claude Code 已安装，或在设置里填写 claude.exe 的完整路径。',
+  }
+}
+
+export function resolveClaude(override?: string | null): ResolvedClaude {
+  const found = findClaudeExecutable(override)
+  if (!found.path) return { path: null, version: null, error: found.error }
+  let version: string | null = null
+  try {
+    version = execFileSync(found.path, ['--version'], {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 8000,
+    })
+      .trim()
+      .split(/\r?\n/)[0] ?? null
+  } catch {
+    // Version is diagnostic only; the SDK call itself will surface real errors.
+  }
+  return { path: found.path, version }
+}

@@ -1,0 +1,207 @@
+export type SdkPermissionMode =
+  | 'default'
+  | 'acceptEdits'
+  | 'plan'
+  | 'auto'
+  | 'bypassPermissions'
+  | 'dontAsk'
+
+/** The five modes shown in the desktop-style mode menu. */
+export type UiPermissionMode = Exclude<SdkPermissionMode, 'dontAsk'>
+
+export type SessionStatus = 'idle' | 'running' | 'awaiting_permission' | 'error'
+
+export interface ModelOption {
+  value: string
+  displayName: string
+  description?: string
+  supportsAutoMode?: boolean
+}
+
+export interface SessionSummary {
+  id: string
+  title: string
+  cwd: string
+  createdAt: number
+  updatedAt: number
+  gitBranch?: string
+  archived?: boolean
+  status: SessionStatus
+  model?: string
+  permissionMode?: SdkPermissionMode
+  totalCostUsd?: number
+  lastPrompt?: string
+  /** true when the session has a Claude Code transcript that can be resumed. */
+  resumable?: boolean
+}
+
+export interface SessionRuntimeInfo {
+  model?: string
+  permissionMode?: SdkPermissionMode
+  claudeCodeVersion?: string
+  tools?: string[]
+  slashCommands?: string[]
+  skills?: string[]
+  mcpServers?: { name: string; status: string }[]
+  models?: ModelOption[]
+  autoModeSupported?: boolean
+  apiKeySource?: string
+  servedByAnthropic?: boolean
+}
+
+export interface PendingPermission {
+  id: string
+  toolName: string
+  input: Record<string, unknown>
+  title?: string
+  displayName?: string
+  description?: string
+  decisionReason?: string
+  blockedPath?: string
+  suggestions?: unknown[]
+  autoModeUnchecked?: boolean
+  defaultToNo?: boolean
+  createdAt: number
+}
+
+export interface StreamingDraft {
+  messageId?: string
+  text: string
+  thinking: string
+  toolName?: string
+  toolInput?: string
+  startedAt: number
+  parentToolUseId?: string | null
+}
+
+interface EventBase {
+  id: string
+  timestamp: number
+}
+
+export interface UserEvent extends EventBase {
+  kind: 'user'
+  text: string
+  turnId?: string
+}
+
+export interface AssistantEvent extends EventBase {
+  kind: 'assistant'
+  text: string
+  parentToolUseId?: string | null
+}
+
+export interface ThinkingEvent extends EventBase {
+  kind: 'thinking'
+  text: string
+  parentToolUseId?: string | null
+}
+
+export interface ToolEvent extends EventBase {
+  kind: 'tool'
+  toolUseId: string
+  name: string
+  input: Record<string, unknown>
+  status: 'running' | 'done' | 'error'
+  result?: string
+  resultIsError?: boolean
+  elapsedMs?: number
+  parentToolUseId?: string | null
+}
+
+export interface ErrorEvent extends EventBase {
+  kind: 'error'
+  message: string
+  raw?: string
+}
+
+export interface NoticeEvent extends EventBase {
+  kind: 'notice'
+  message: string
+  tone?: 'info' | 'warning' | 'success'
+}
+
+export interface ResultEvent extends EventBase {
+  kind: 'result'
+  subtype: string
+  isError: boolean
+  text?: string
+  durationMs?: number
+  costUsd?: number
+  numTurns?: number
+}
+
+export type UiEvent =
+  | UserEvent
+  | AssistantEvent
+  | ThinkingEvent
+  | ToolEvent
+  | ErrorEvent
+  | NoticeEvent
+  | ResultEvent
+
+export interface SessionDetail {
+  summary: SessionSummary
+  events: UiEvent[]
+  streaming: StreamingDraft | null
+  pendingPermissions: PendingPermission[]
+  info: SessionRuntimeInfo
+}
+
+export interface AppSettings {
+  allowBypassPermissions: boolean
+  claudeExecutablePath: string | null
+  lastFolder: string | null
+}
+
+export interface BootstrapData {
+  sessions: SessionSummary[]
+  settings: AppSettings
+  runtime: {
+    claudePath: string | null
+    claudeVersion: string | null
+    error?: string
+  }
+  appVersion: string
+}
+
+export interface CreateSessionInput {
+  cwd: string
+  permissionMode: UiPermissionMode
+  model?: string
+  text: string
+}
+
+export type PermissionDecision = 'allow' | 'allow_always' | 'deny'
+
+export type HostEvent =
+  | { type: 'session:upsert'; session: SessionSummary }
+  | { type: 'sessions'; sessions: SessionSummary[] }
+  | { type: 'session:event'; sessionId: string; event: UiEvent }
+  | { type: 'session:streaming'; sessionId: string; streaming: StreamingDraft | null }
+  | { type: 'session:permissions'; sessionId: string; pending: PendingPermission[] }
+  | { type: 'settings'; settings: AppSettings }
+
+export interface OhMyCcApi {
+  bootstrap(): Promise<BootstrapData>
+  chooseFolder(): Promise<string | null>
+  getSettings(): Promise<AppSettings>
+  updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>
+  openPath(target: string): Promise<string>
+  createSession(input: CreateSessionInput): Promise<SessionDetail>
+  getSession(id: string): Promise<SessionDetail>
+  listSessions(): Promise<SessionSummary[]>
+  sendMessage(id: string, text: string): Promise<void>
+  interrupt(id: string): Promise<void>
+  setPermissionMode(id: string, mode: UiPermissionMode): Promise<SdkPermissionMode>
+  setModel(id: string, model: string): Promise<void>
+  respondPermission(
+    id: string,
+    requestId: string,
+    decision: PermissionDecision,
+    message?: string,
+  ): Promise<void>
+  renameSession(id: string, title: string): Promise<void>
+  setArchived(id: string, archived: boolean): Promise<void>
+  onHostEvent(listener: (event: HostEvent) => void): () => void
+}

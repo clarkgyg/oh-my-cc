@@ -1,0 +1,112 @@
+# oh-my-cc
+
+本地自用的 Windows 桌面客户端：用独立安装的界面驱动本机 Claude Code，参照 Claude Code 官方桌面端改版后的 Code 页签做减法与中文化。
+
+- **只在本机使用**，没有云端、SSH、WSL、账号体系或遥测。
+- **Agent SDK 路线**：Electron 主进程通过 `@anthropic-ai/claude-agent-sdk` 驱动本机原生 `claude.exe`，不自己实现 agent loop，也不解析终端。
+- **界面全简体中文**；Claude 的回复、代码和命令保持原文。
+- 当前版本 `0.1.0`：第一版核心会话闭环已跑通。
+
+## 运行
+
+环境：Windows 10/11 x64、Node.js ≥ 20.19（开发时用 24.16）、pnpm 11、已安装并登录的 Claude Code（原生 `claude.exe`）。
+
+```powershell
+pnpm install
+pnpm dev          # 开发模式，带热更新
+# 或
+pnpm build
+pnpm start        # 运行构建产物
+```
+
+> 如果从某些 IDE/代理环境启动时窗口没有出现，检查是否继承了 `ELECTRON_RUN_AS_NODE=1`；正常从终端或开始菜单启动不会遇到。Electron 的二进制若因网络未下载，可设置镜像后执行 `node node_modules/electron/install.js`。
+
+应用不保存 Claude 凭据。登录、模型、MCP、skills、plugins、hooks、`CLAUDE.md` 都继续由本机 Claude Code 管理；界面显示的实际模型来自 SDK 的 `init` 事件（本机配置了什么就显示什么）。可在左下角“设置”里手动指定 `claude.exe` 路径；留空会自动探测原生安装位置或 npm 全局包里的 `claude.exe`，不会走 `claude.cmd`。
+
+## 已实现
+
+- **三栏中文界面**：左侧按项目分组的会话列表、搜索、重命名、归档；中间会话工作区；右侧可折叠的会话详情栏。
+- **新建会话**：选择文件夹、权限模式，模型跟随本机配置；启动后可在输入框下方切换模型。
+- **会话时间线**：用户消息、流式正文、可折叠思考过程、工具调用卡片（读/写/命令/搜索等）、ANSI 终端输出、错误、本轮耗时与费用。支持 Markdown、GFM 表格和 Shiki 代码高亮。
+- **五种权限模式**：手动批准、接受编辑、计划模式、自动、绕过权限。菜单样式和说明对齐官方；`Shift+Tab` 循环切换；模式由 SDK 真实执行。
+  - “绕过权限”默认锁定，需在确认弹窗中明确启用后才能选择；可在设置里重新关闭。
+  - 模型未声明支持自动模式时，菜单中的“自动”置灰并说明原因；后端拒绝切换时会提示错误。
+- **权限审批**：`canUseTool` 请求渲染为卡片。Bash 显示命令、工作目录和涉及路径；Edit/Write 显示 diff 预览；支持“允许一次 / 始终允许 / 拒绝”。待审批请求不会超时自动允许，renderer 刷新后仍可从 Host 恢复。计划请求（`ExitPlanMode`）渲染为计划卡。
+- **运行控制**：停止按钮走 SDK `interrupt()`；运行中可继续输入纠正指令；侧栏和标题栏显示运行中、等待审批、出错等状态。
+- **变更审查**：从本会话成功的 Edit/Write 工具调用生成变更列表和 diff 抽屉（当前为工具记录推导，不是 `git diff`）。
+- **会话持久化与恢复**：自己维护归一化事件的 JSONL 日志；恢复对话使用 SDK session id / `resume`。也会列出本机 Claude Code 已有、且项目目录仍存在的会话；首次打开时通过 SDK 导入历史消息。
+- **本地设置与诊断**：可执行文件路径、版本、MCP 连接数、模型；设置里可手动填写 `claude.exe` 路径。
+- **Windows 通知**：窗口不在前台时，等待审批、完成或出错会尝试发系统通知。
+
+## 第一版刻意没做的
+
+- 集成终端、内置文件编辑器、内置浏览器/预览、dev server 管理（使用外部工具打开目录/文件）。
+- diff 行内评论、`/code-review` 专用卡片、PR/CI 监控、自动修复。
+- 分屏、多窗口、面板自由拖拽/弹出。
+- Chat/Cowork 页签、云会话、SSH/WSL、账号登录、定时任务、语音通话、侧边聊天、提示词建议、插件/MCP/skills 管理界面。运行时能力仍然继承本机配置。
+- 安装包/自动更新（当前用 `pnpm build && pnpm start` 运行）。
+- 尚未完成：输入框 `@` 文件补全弹层、`/` 命令补全弹层、图片粘贴/拖拽附件。斜杠命令仍可直接输入发送。
+
+## 结构
+
+```text
+src/
+  main/                 Electron 主进程 = 本地 Host
+    index.ts            窗口、IPC、通知、单实例
+    host/
+      claude.ts         原生 claude.exe 探测与版本
+      store.ts          设置、会话元数据、事件 JSONL
+      SessionRuntime.ts 单会话 SDK query、流式草稿、权限 promise、打断
+      SessionManager.ts 会话列表、事件归一化、持久化、恢复、模式/模型
+  preload/index.ts      contextBridge 暴露最小 API
+  shared/               IPC 类型、事件类型、五种模式与中文文案
+  renderer/             React 界面
+scripts/
+  sdk-spike.mjs         Step 0：SDK 原始事件/权限/长连接验证
+  host-smoke.ts         Host 级冒烟（真实模型调用）
+  ui-smoke.mjs          通过本应用自己的 CDP 端口驱动真实界面
+  interrupt-smoke.mjs   审批→运行→停止的界面冒烟
+  cdp-eval.mjs          调试辅助：在 renderer 里执行表达式
+```
+
+数据位置：
+
+- 应用设置、会话元数据、事件日志：Electron `userData`，默认 `%APPDATA%\oh-my-cc`；测试可用 `OH_MY_CC_DATA_DIR` 指向临时目录。
+- Claude Code 自己的会话转录：`~/.claude/projects/`，由 Claude Code 维护。
+
+## 验证
+
+```powershell
+pnpm typecheck
+pnpm build
+pnpm smoke:host     # 会真实调用本机 Claude Code，产生模型用量，并在 .tmp 下建测试会话
+```
+
+UI 冒烟需要先构建，并让应用在隔离数据目录 + 本机调试端口下运行（只监听 `127.0.0.1`，测试专用，正常使用不要设置该变量）：
+
+```powershell
+$env:OH_MY_CC_REMOTE_DEBUG_PORT = '9223'
+$env:OH_MY_CC_DATA_DIR = 'E:\Projects\oh-my-cc\.tmp\ui-smoke-data'
+pnpm exec electron .
+# 另一个终端：
+pnpm smoke:ui
+pnpm smoke:interrupt
+```
+
+## 环境变量
+
+| 变量 | 用途 |
+|---|---|
+| `OH_MY_CC_CLAUDE_EXE` | 显式指定原生 `claude.exe` |
+| `OH_MY_CC_DATA_DIR` | 覆盖应用数据目录（测试隔离用） |
+| `OH_MY_CC_DEBUG` | 输出 Host/SDK stderr 调试信息 |
+| `OH_MY_CC_REMOTE_DEBUG_PORT` | 仅本机 UI 测试：打开 Electron CDP 端口 |
+| `OH_MY_CC_DEVTOOLS` | 开发时打开 DevTools |
+
+## 后续优先级
+
+1. 输入体验：`@` 文件补全、`/` 命令补全、图片粘贴/拖拽。
+2. 把变更面板升级为真实 `git diff`（非 git 目录再退回工具记录）。
+3. 完善重命名/归档的界面冒烟与设置路径校验。
+4. `electron-builder` 打包安装程序（原生二进制用 `asarUnpack`/`extraResources`，不要放进 asar）。
+5. 再根据实际使用决定是否加回集成终端等被砍掉的能力。

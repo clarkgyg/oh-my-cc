@@ -1,0 +1,682 @@
+import { randomUUID } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import {
+  archiveSession,
+  getSessionInfo,
+  getSessionMessages,
+  listSessions,
+  renameSession,
+  unarchiveSession,
+  type SDKSessionInfo,
+  type SessionMessage,
+} from '@anthropic-ai/claude-agent-sdk'
+import type {
+  AppSettings,
+  AssistantEvent,
+  CreateSessionInput,
+  ErrorEvent,
+  HostEvent,
+  ModelOption,
+  PendingPermission,
+  PermissionDecision,
+  ResultEvent,
+  SdkPermissionMode,
+  SessionDetail,
+  SessionRuntimeInfo,
+  SessionStatus,
+  SessionSummary,
+  StreamingDraft,
+  ThinkingEvent,
+  ToolEvent,
+  UiEvent,
+  UiPermissionMode,
+  UserEvent,
+} from '../../shared/types'
+import { toolLabel } from '../../shared/modes'
+import { SessionRuntime } from './SessionRuntime'
+import { AppStore, type StoredSessionMeta } from './store'
+
+interface SessionState {
+  events: UiEvent[]
+  index: Map<string, UiEvent>
+  streaming: StreamingDraft | null
+  pending: PendingPermission[]
+  info: SessionRuntimeInfo
+}
+
+export interface SessionManagerDeps {
+  dataDir: string
+  getClaudeExe: () => string | null
+  broadcast: (event: HostEvent) => void
+  notify?: (kind: 'permission' | 'done' | 'error', title: string, body: string) => void
+}
+
+function makeTitle(text: string): string {
+  const firstLine = text.replace(/\s+/g, ' ').trim()
+  return firstLine.length > 56 ? firstLine.slice(0, 56) + '…' : firstLine || '新会话'
+}
+
+function emptyState(): SessionState {
+  return {
+    events: [],
+    index: new Map(),
+    streaming: null,
+    pending: [],
+    info: {},
+  }
+}
+
+function upsert(state: SessionState, event: UiEvent): void {
+  const existing = state.index.get(event.id)
+  if (existing) {
+    const index = state.events.findIndex((item) => item.id === event.id)
+    if (index >= 0) state.events[index] = event
+  } else {
+    state.events.push(event)
+  }
+  state.index.set(event.id, event)
+}
+
+function blockText(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return content == null ? '' : JSON.stringify(content)
+  const parts: string[] = []
+  for (const item of content) {
+    if (typeof item === 'string') parts.push(item)
+    else if (item && typeof item === 'object') {
+      const block = item as { type?: string; text?: string }
+      if (block.type === 'text' && typeof block.text === 'string') parts.push(block.text)
+      else if (block.type === 'image') parts.push('[图片]')
+      else parts.push(JSON.stringify(item))
+    }
+  }
+  return parts.join('\n')
+}
+
+/**
+ * Owns the app's session list, normalized transcripts, pending permissions and
+ * live SDK runtimes. The renderer only ever sees the types in shared/types.ts.
+ */
+export class SessionManager {
+  private readonly deps: SessionManagerDeps
+  private readonly store: AppStore
+  private meta: Map<string, StoredSessionMeta>
+  private readonly summaries = new Map<string, SessionSummary>()
+  private readonly states = new Map<string, SessionState>()
+  private readonly runtimes = new Map<string, SessionRuntime>()
+  private readonly sdkInfos = new Map<string, SDKSessionInfo>()
+
+  constructor(deps: SessionManagerDeps) {
+    this.deps = deps
+    this.store = new AppStore(deps.dataDir)
+    this.meta = this.store.loadMeta()
+  }
+
+  getStore(): AppStore {
+    return this.store
+  }
+
+  getSettings(): AppSettings {
+    return this.store.loadSettings()
+  }
+
+  async bootstrap(): Promise<SessionSummary[]> {
+    await this.refreshFromSdk()
+    return this.listSessions()
+  }
+
+  async refreshFromSdk(): Promise<void> {
+    try {
+      const infos = await listSessions({ limit: 300 })
+      for (const info of infos) {
+        // The sidebar only lists sessions whose project folder still exists on
+        // this machine. Historical/cloud entries with no local cwd cannot be
+        // resumed locally and would only add noise.
+        if (!info.cwd) continue
+        try {
+          if (!fs.statSync(info.cwd).isDirectory()) continue
+        } catch {
+          continue
+        }
+        this.sdkInfos.set(info.sessionId, info)
+      }
+    } catch (error) {
+      if (process.env.OH_MY_CC_DEBUG) console.warn('[host] listSessions failed:', error)
+    }
+    const ids = new Set<string>([
+      ...this.meta.keys(),
+      ...this.sdkInfos.keys(),
+      ...this.summaries.keys(),
+    ])
+    for (const id of ids) this.mergeSummary(id)
+    this.deps.broadcast({ type: 'sessions', sessions: this.listSessions() })
+  }
+
+  private mergeSummary(id: string): SessionSummary | null {
+    const meta = this.meta.get(id)
+    const info = this.sdkInfos.get(id)
+    const existing = this.summaries.get(id)
+    if (!meta && !info && !existing) return null
+
+    const cwd = existing?.cwd || info?.cwd || meta?.cwd || ''
+    const title =
+      meta?.customTitle ||
+      info?.customTitle ||
+      info?.summary ||
+      meta?.title ||
+      existing?.title ||
+      '新会话'
+
+    let status: SessionStatus = existing?.status ?? 'idle'
+    if (!this.runtimes.has(id) && (status === 'running' || status === 'awaiting_permission')) status = 'idle'
+
+    const summary: SessionSummary = {
+      id,
+      title,
+      cwd,
+      createdAt: meta?.createdAt ?? info?.createdAt ?? info?.lastModified ?? existing?.createdAt ?? Date.now(),
+      updatedAt: Math.max(
+        meta?.updatedAt ?? 0,
+        info?.lastModified ?? 0,
+        existing?.updatedAt ?? 0,
+        meta?.createdAt ?? info?.createdAt ?? 0,
+      ),
+      gitBranch: info?.gitBranch ?? existing?.gitBranch,
+      archived: meta?.archived ?? info?.archived ?? existing?.archived ?? false,
+      status,
+      model: this.states.get(id)?.info.model ?? existing?.model ?? meta?.model,
+      permissionMode: this.states.get(id)?.info.permissionMode ?? existing?.permissionMode ?? meta?.permissionMode,
+      totalCostUsd: meta?.totalCostUsd ?? existing?.totalCostUsd,
+      lastPrompt: meta?.lastPrompt ?? existing?.lastPrompt,
+      resumable: meta?.started === true || Boolean(info),
+    }
+    this.summaries.set(id, summary)
+    return summary
+  }
+
+  listSessions(): SessionSummary[] {
+    return [...this.summaries.values()].sort((a, b) => b.updatedAt - a.updatedAt)
+  }
+
+  private emitSummary(id: string): void {
+    const summary = this.summaries.get(id)
+    if (summary) this.deps.broadcast({ type: 'session:upsert', session: summary })
+  }
+
+  private saveMeta(): void {
+    try {
+      this.store.saveMeta(this.meta)
+    } catch (error) {
+      if (process.env.OH_MY_CC_DEBUG) console.warn('[host] save meta failed:', error)
+    }
+  }
+
+  private ensureMeta(id: string): StoredSessionMeta {
+    let meta = this.meta.get(id)
+    if (!meta) {
+      const info = this.sdkInfos.get(id)
+      const summary = this.summaries.get(id)
+      meta = {
+        id,
+        cwd: info?.cwd ?? summary?.cwd ?? '',
+        createdAt: info?.createdAt ?? info?.lastModified ?? summary?.createdAt ?? Date.now(),
+        updatedAt: Date.now(),
+        started: Boolean(info),
+      }
+      this.meta.set(id, meta)
+    }
+    return meta
+  }
+
+  private async ensureState(id: string): Promise<SessionState> {
+    let state = this.states.get(id)
+    if (state) return state
+    state = emptyState()
+    this.states.set(id, state)
+
+    const cached = this.store.loadEvents(id)
+    if (cached.length > 0) {
+      for (const event of cached) upsert(state, event)
+    } else {
+      // A session may have been created in the terminal or in an earlier
+      // version of the app. The SDK can read its transcript without starting
+      // a model turn, so import it once and cache the normalized events.
+      try {
+        const info = this.sdkInfos.get(id)
+        const messages = await getSessionMessages(id, { dir: info?.cwd ?? this.meta.get(id)?.cwd })
+        if (messages.length > 0) {
+          const imported = this.normalizeHistory(messages)
+          for (const event of imported) upsert(state, event)
+          if (imported.length > 0) this.store.rewriteEvents(id, imported)
+        }
+      } catch (error) {
+        if (process.env.OH_MY_CC_DEBUG) console.warn('[host] getSessionMessages failed:', error)
+      }
+    }
+
+    const meta = this.meta.get(id)
+    state.info = {
+      ...state.info,
+      model: state.info.model ?? meta?.model,
+      permissionMode: state.info.permissionMode ?? meta?.permissionMode,
+    }
+    return state
+  }
+
+  private normalizeHistory(messages: SessionMessage[]): UiEvent[] {
+    const state = emptyState()
+    const toolStarts = new Map<string, ToolEvent>()
+    const now = Date.now()
+    messages.forEach((message, messageIndex) => {
+      const raw = message.message as Record<string, any> | null
+      if (!raw) return
+      const content = raw.content
+      const parentToolUseId = (message.parent_tool_use_id as string | null) ?? null
+      if (message.type === 'assistant' && Array.isArray(content)) {
+        content.forEach((block: Record<string, any>, index: number) => {
+          if (block.type === 'text' && typeof block.text === 'string' && block.text.length > 0) {
+            const event: AssistantEvent = {
+              id: `assistant:${message.uuid}:${index}`,
+              kind: 'assistant',
+              text: block.text,
+              timestamp: now + messageIndex,
+              ...(parentToolUseId ? { parentToolUseId } : {}),
+            }
+            upsert(state, event)
+          } else if (block.type === 'thinking' && typeof block.thinking === 'string' && block.thinking.length > 0) {
+            const event: ThinkingEvent = {
+              id: `thinking:${message.uuid}:${index}`,
+              kind: 'thinking',
+              text: block.thinking,
+              timestamp: now + messageIndex,
+              ...(parentToolUseId ? { parentToolUseId } : {}),
+            }
+            upsert(state, event)
+          } else if (block.type === 'tool_use' && typeof block.id === 'string') {
+            const event: ToolEvent = {
+              id: `tool:${block.id}`,
+              kind: 'tool',
+              toolUseId: block.id,
+              name: String(block.name ?? '工具'),
+              input: (block.input ?? {}) as Record<string, unknown>,
+              status: 'running',
+              timestamp: now + messageIndex,
+              ...(parentToolUseId ? { parentToolUseId } : {}),
+            }
+            toolStarts.set(block.id, event)
+            upsert(state, event)
+          }
+        })
+        return
+      }
+      if (message.type === 'user') {
+        if (typeof content === 'string' && content.trim()) {
+          const event: UserEvent = {
+            id: `user:${message.uuid}`,
+            kind: 'user',
+            text: content,
+            timestamp: now + messageIndex,
+          }
+          upsert(state, event)
+          return
+        }
+        if (!Array.isArray(content)) return
+        const textParts: string[] = []
+        for (const block of content as Array<Record<string, any>>) {
+          if (block.type === 'text' && typeof block.text === 'string') {
+            textParts.push(block.text)
+          } else if (block.type === 'tool_result' && typeof block.tool_use_id === 'string') {
+            const start = toolStarts.get(block.tool_use_id)
+            const resultText = blockText(block.content)
+            const isError = block.is_error === true
+            const updated: ToolEvent = start
+              ? {
+                  ...start,
+                  status: isError ? 'error' : 'done',
+                  result: resultText.length > 160_000 ? resultText.slice(0, 160_000) + '\n\n…（输出过长，已截断）' : resultText,
+                  resultIsError: isError,
+                }
+              : {
+                  id: `tool:${block.tool_use_id}`,
+                  kind: 'tool',
+                  toolUseId: block.tool_use_id,
+                  name: '工具',
+                  input: {},
+                  status: isError ? 'error' : 'done',
+                  result: resultText,
+                  resultIsError: isError,
+                  timestamp: now + messageIndex,
+                }
+            if (start) toolStarts.set(start.toolUseId, updated)
+            upsert(state, updated)
+          }
+        }
+        if (textParts.length > 0 && textParts.join('\n').trim()) {
+          const event: UserEvent = {
+            id: `user:${message.uuid}`,
+            kind: 'user',
+            text: textParts.join('\n'),
+            timestamp: now + messageIndex,
+          }
+          upsert(state, event)
+        }
+      }
+    })
+    return state.events
+  }
+
+  async getDetail(id: string): Promise<SessionDetail> {
+    let summary = this.summaries.get(id)
+    if (!summary) {
+      summary = this.mergeSummary(id) ?? undefined
+    }
+    if (!summary) throw new Error('找不到这个会话。')
+    const state = await this.ensureState(id)
+    return {
+      summary: { ...summary },
+      events: [...state.events],
+      streaming: state.streaming,
+      pendingPermissions: [...state.pending],
+      info: { ...state.info },
+    }
+  }
+
+  private async refreshTitleFromSdk(id: string): Promise<void> {
+    const cwd = this.summaries.get(id)?.cwd
+    try {
+      const info = await getSessionInfo(id, { dir: cwd || undefined })
+      if (info) this.sdkInfos.set(id, info)
+    } catch {
+      // Title refresh is best effort.
+    }
+    this.mergeSummary(id)
+    this.emitSummary(id)
+  }
+
+  private ensureRuntime(id: string): SessionRuntime {
+    const existing = this.runtimes.get(id)
+    if (existing) return existing
+    const summary = this.summaries.get(id)
+    if (!summary) throw new Error('找不到这个会话。')
+    const claudeExe = this.deps.getClaudeExe()
+    if (!claudeExe) throw new Error('没有找到原生 Claude Code 可执行文件（claude.exe）。请先在设置里指定路径。')
+    const state = this.states.get(id)
+    if (!state) throw new Error('会话状态尚未加载。')
+    const meta = this.ensureMeta(id)
+
+    let runtime!: SessionRuntime
+    runtime = new SessionRuntime({
+      sessionId: id,
+      cwd: summary.cwd,
+      claudeExe,
+      initialMode: state.info.permissionMode ?? summary.permissionMode ?? 'default',
+      model: state.info.model ?? summary.model,
+      resume: meta.started === true || Boolean(this.sdkInfos.get(id)),
+      handlers: {
+        onEvent: (event) => this.handleRuntimeEvent(id, event),
+        onStreaming: (streaming) => {
+          const current = this.states.get(id)
+          if (!current) return
+          current.streaming = streaming
+          this.deps.broadcast({ type: 'session:streaming', sessionId: id, streaming })
+        },
+        onPermission: (pending) => {
+          const current = this.states.get(id)
+          if (!current) return
+          current.pending.push(pending)
+          this.deps.broadcast({ type: 'session:permissions', sessionId: id, pending: [...current.pending] })
+          this.deps.notify?.(
+            'permission',
+            '需要你的批准',
+            `${toolLabel(pending.toolName)} · ${this.summaries.get(id)?.title ?? 'Claude Code'}`,
+          )
+        },
+        onPermissionResolved: (requestId) => {
+          const current = this.states.get(id)
+          if (!current) return
+          current.pending = current.pending.filter((item) => item.id !== requestId)
+          this.deps.broadcast({ type: 'session:permissions', sessionId: id, pending: [...current.pending] })
+        },
+        onInfo: (info) => {
+          const current = this.states.get(id)
+          const summaryNow = this.summaries.get(id)
+          if (current) current.info = { ...current.info, ...info }
+          if (summaryNow) {
+            if (info.model) summaryNow.model = info.model
+            if (info.permissionMode) summaryNow.permissionMode = info.permissionMode
+          }
+          if (info.claudeCodeVersion || info.tools || info.slashCommands) {
+            meta.started = true
+            if (summaryNow) summaryNow.resumable = true
+          }
+          if (info.model) meta.model = info.model
+          if (info.permissionMode) meta.permissionMode = info.permissionMode
+          this.saveMeta()
+          this.emitSummary(id)
+        },
+        onStatus: (status) => {
+          const summaryNow = this.summaries.get(id)
+          if (!summaryNow) return
+          summaryNow.status = status
+          summaryNow.updatedAt = Date.now()
+          this.emitSummary(id)
+        },
+        onResult: ({ totalCostUsd, isError }) => {
+          const summaryNow = this.summaries.get(id)
+          if (summaryNow && totalCostUsd != null) summaryNow.totalCostUsd = totalCostUsd
+          if (totalCostUsd != null) {
+            meta.totalCostUsd = totalCostUsd
+            meta.updatedAt = Date.now()
+            this.saveMeta()
+          }
+          this.deps.notify?.(
+            isError ? 'error' : 'done',
+            isError ? '会话出错' : '会话已完成',
+            this.summaries.get(id)?.title ?? 'Claude Code',
+          )
+        },
+        onClosed: () => {
+          if (this.runtimes.get(id) === runtime) this.runtimes.delete(id)
+        },
+      },
+    })
+    this.runtimes.set(id, runtime)
+    runtime.start()
+    return runtime
+  }
+
+  private handleRuntimeEvent(id: string, event: UiEvent): void {
+    const state = this.states.get(id)
+    if (!state) return
+    upsert(state, event)
+    this.store.appendEvent(id, event)
+    this.deps.broadcast({ type: 'session:event', sessionId: id, event })
+
+    const summary = this.summaries.get(id)
+    if (summary) {
+      summary.updatedAt = Date.now()
+      if (event.kind === 'result') {
+        if (event.costUsd != null) summary.totalCostUsd = event.costUsd
+        if (event.isError && event.text) {
+          const errorEvent: ErrorEvent = {
+            id: `error:result:${event.id}`,
+            kind: 'error',
+            message: event.text,
+            timestamp: Date.now(),
+          }
+          if (!state.index.has(errorEvent.id)) {
+            upsert(state, errorEvent)
+            this.store.appendEvent(id, errorEvent)
+            this.deps.broadcast({ type: 'session:event', sessionId: id, event: errorEvent })
+          }
+        }
+      }
+      this.emitSummary(id)
+    }
+
+    if (event.kind === 'result') {
+      const meta = this.ensureMeta(id)
+      meta.updatedAt = Date.now()
+      if (event.costUsd != null) meta.totalCostUsd = event.costUsd
+      this.saveMeta()
+      void this.refreshTitleFromSdk(id)
+    }
+  }
+
+  async createSession(input: CreateSessionInput): Promise<SessionDetail> {
+    const cwd = input.cwd?.trim()
+    const text = input.text?.trim()
+    if (!cwd) throw new Error('请先选择项目文件夹。')
+    if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error('所选工作目录不存在，请重新选择。')
+    if (!text) throw new Error('请输入内容。')
+    if (!this.deps.getClaudeExe()) throw new Error('没有找到原生 Claude Code 可执行文件（claude.exe）。请先在设置里指定路径。')
+
+    const id = randomUUID()
+    const now = Date.now()
+    const meta: StoredSessionMeta = {
+      id,
+      cwd,
+      createdAt: now,
+      updatedAt: now,
+      model: input.model?.trim() || undefined,
+      permissionMode: input.permissionMode as SdkPermissionMode,
+      title: makeTitle(text),
+      lastPrompt: text,
+      started: false,
+      archived: false,
+    }
+    this.meta.set(id, meta)
+    this.saveMeta()
+
+    const summary: SessionSummary = {
+      id,
+      title: meta.title as string,
+      cwd,
+      createdAt: now,
+      updatedAt: now,
+      status: 'idle',
+      model: meta.model,
+      permissionMode: meta.permissionMode,
+      lastPrompt: text,
+      archived: false,
+      resumable: false,
+    }
+    this.summaries.set(id, summary)
+    const state = emptyState()
+    state.info = { model: meta.model, permissionMode: meta.permissionMode }
+    this.states.set(id, state)
+    this.emitSummary(id)
+    this.deps.broadcast({ type: 'sessions', sessions: this.listSessions() })
+
+    await this.sendMessage(id, text)
+    return this.getDetail(id)
+  }
+
+  async sendMessage(id: string, text: string): Promise<void> {
+    const trimmed = text.trim()
+    if (!trimmed) throw new Error('请输入内容。')
+    await this.ensureState(id)
+    const summary = this.summaries.get(id)
+    if (!summary) throw new Error('找不到这个会话。')
+    const runtime = this.ensureRuntime(id)
+    runtime.send(trimmed)
+    const meta = this.ensureMeta(id)
+    meta.lastPrompt = trimmed
+    meta.updatedAt = Date.now()
+    this.saveMeta()
+    summary.lastPrompt = trimmed
+    summary.updatedAt = Date.now()
+    this.emitSummary(id)
+  }
+
+  async interrupt(id: string): Promise<void> {
+    await this.runtimes.get(id)?.interrupt()
+  }
+
+  async setPermissionMode(id: string, mode: UiPermissionMode): Promise<SdkPermissionMode> {
+    await this.ensureState(id)
+    const runtime = this.runtimes.get(id)
+    let actual: SdkPermissionMode = mode
+    if (runtime) {
+      actual = await runtime.setPermissionMode(mode)
+    } else {
+      const state = this.states.get(id)
+      if (state) state.info = { ...state.info, permissionMode: mode }
+    }
+    const meta = this.ensureMeta(id)
+    meta.permissionMode = actual
+    this.saveMeta()
+    const summary = this.summaries.get(id)
+    if (summary) summary.permissionMode = actual
+    this.emitSummary(id)
+    return actual
+  }
+
+  async setModel(id: string, model: string): Promise<void> {
+    await this.ensureState(id)
+    const runtime = this.runtimes.get(id)
+    if (runtime) await runtime.setModel(model)
+    else {
+      const state = this.states.get(id)
+      if (state) state.info = { ...state.info, model }
+    }
+    const meta = this.ensureMeta(id)
+    meta.model = model
+    this.saveMeta()
+    const summary = this.summaries.get(id)
+    if (summary) summary.model = model
+    this.emitSummary(id)
+  }
+
+  async respondPermission(
+    id: string,
+    requestId: string,
+    decision: PermissionDecision,
+    message?: string,
+  ): Promise<void> {
+    const runtime = this.runtimes.get(id)
+    if (!runtime) throw new Error('这个会话没有正在运行的进程。')
+    runtime.resolvePermission(requestId, decision, message)
+  }
+
+  async renameSession(id: string, title: string): Promise<void> {
+    const clean = title.trim()
+    if (!clean) throw new Error('标题不能为空。')
+    const meta = this.ensureMeta(id)
+    meta.customTitle = clean
+    meta.updatedAt = Date.now()
+    this.saveMeta()
+    const summary = this.summaries.get(id)
+    if (summary) summary.title = clean
+    this.emitSummary(id)
+    try {
+      await renameSession(id, clean, { dir: summary?.cwd || undefined })
+    } catch {
+      // Our own title still wins in this app; SDK rename is best effort.
+    }
+  }
+
+  async setArchived(id: string, archived: boolean): Promise<void> {
+    const meta = this.ensureMeta(id)
+    meta.archived = archived
+    meta.updatedAt = Date.now()
+    this.saveMeta()
+    const summary = this.summaries.get(id)
+    if (summary) summary.archived = archived
+    this.emitSummary(id)
+    this.deps.broadcast({ type: 'sessions', sessions: this.listSessions() })
+    try {
+      if (archived) await archiveSession(id)
+      else await unarchiveSession(id)
+    } catch {
+      // App-local archive is still useful even if the SDK has no session file.
+    }
+  }
+
+  disposeAll(): void {
+    for (const runtime of this.runtimes.values()) runtime.dispose()
+    this.runtimes.clear()
+    this.saveMeta()
+  }
+}

@@ -1,0 +1,93 @@
+import { useState } from 'react'
+import { ChevronDown, FolderOpen, Sparkles } from 'lucide-react'
+import type { UiPermissionMode } from '@shared/types'
+import { useAppStore } from '../store'
+import { basename } from '../lib/format'
+import { Composer } from './Composer'
+import { ModeMenu, nextEnabledMode } from './ModeMenu'
+
+export function NewSession() {
+  const settings = useAppStore((state) => state.settings)
+  const runtime = useAppStore((state) => state.runtime)
+  const createSession = useAppStore((state) => state.createSession)
+  const toast = useAppStore((state) => state.toast)
+
+  const [cwd, setCwd] = useState(settings.lastFolder ?? '')
+  const [mode, setMode] = useState<UiPermissionMode>('default')
+  const [text, setText] = useState('')
+  const [sending, setSending] = useState(false)
+
+  const pickFolder = async () => {
+    try {
+      const chosen = await window.ohMyCc.chooseFolder()
+      if (chosen) setCwd(chosen)
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error), 'error')
+    }
+  }
+
+  const send = async () => {
+    if (sending) return
+    if (!cwd) {
+      toast('请先选择项目文件夹。', 'info')
+      return
+    }
+    if (!text.trim()) return
+    setSending(true)
+    const id = await createSession({ cwd, permissionMode: mode, text: text.trim() })
+    if (id) setText('')
+    setSending(false)
+  }
+
+  return (
+    <div className="new-session">
+      <div className="new-session-hero">
+        <div className="hero-mark">
+          <Sparkles size={24} strokeWidth={1.6} />
+        </div>
+        <h1>今天想让 Claude 做点什么？</h1>
+        <p>本地运行，直接使用你本机的 Claude Code 与配置。</p>
+      </div>
+
+      {(!runtime.claudePath || runtime.error) && (
+        <div className="runtime-warning">
+          {runtime.error ?? '没有找到可用的 Claude Code 可执行文件。请打开左下角设置指定 claude.exe。'}
+        </div>
+      )}
+
+      <div className="new-composer-wrap">
+        <Composer
+          value={text}
+          onChange={setText}
+          onSend={send}
+          sending={sending}
+          autoFocus
+          large
+          placeholder="描述你想完成的任务…"
+          onCycleMode={() => setMode(nextEnabledMode(mode, settings.allowBypassPermissions))}
+          footerLeft={
+            <>
+              <button type="button" className="pill-button folder-button" onClick={() => void pickFolder()} title={cwd || '选择项目文件夹'}>
+                <FolderOpen size={15} />
+                <span className="pill-text">{cwd ? basename(cwd) : '选择项目文件夹'}</span>
+                <ChevronDown size={13} />
+              </button>
+              <ModeMenu
+                value={mode}
+                onChange={(next) => setMode(next)}
+                allowBypass={settings.allowBypassPermissions}
+              />
+            </>
+          }
+        />
+        <div className="new-composer-meta">
+          <span>{cwd ? cwd : '尚未选择文件夹'}</span>
+          <span className="dot-separator">·</span>
+          <span>{runtime.claudeVersion ? `Claude Code ${runtime.claudeVersion.replace(/\s*\(Claude Code\)\s*$/i, '')}` : 'Claude Code 未就绪'}</span>
+          <span className="dot-separator">·</span>
+          <span>模型跟随本机配置</span>
+        </div>
+      </div>
+    </div>
+  )
+}
