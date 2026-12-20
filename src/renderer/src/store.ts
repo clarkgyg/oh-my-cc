@@ -28,6 +28,8 @@ interface AppState {
   details: Record<string, SessionDetail>
   loadingSession: boolean
   toasts: ToastItem[]
+  /** Sessions whose latest finished run has not been read yet. */
+  unreadSessions: Record<string, boolean>
 
   init: () => Promise<void>
   selectSession: (id: string | null) => Promise<void>
@@ -41,6 +43,7 @@ interface AppState {
   renameSession: (id: string, title: string) => Promise<void>
   archiveSession: (id: string, archived: boolean) => Promise<void>
   deleteSession: (id: string) => Promise<boolean>
+  markSessionRead: (id: string) => void
   refreshSessions: () => Promise<void>
   toast: (message: string, tone?: ToastItem['tone']) => void
   dismissToast: (id: string) => void
@@ -48,6 +51,45 @@ interface AppState {
 }
 
 let subscribed = false
+let focusBound = false
+
+const UNREAD_STORAGE_KEY = 'oh-my-cc:unread-sessions'
+
+function loadUnreadSessions(): Record<string, boolean> {
+  try {
+    const raw = window.localStorage.getItem(UNREAD_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return {}
+    const result: Record<string, boolean> = {}
+    for (const id of parsed) {
+      if (typeof id === 'string' && id) result[id] = true
+    }
+    return result
+  } catch {
+    return {}
+  }
+}
+
+function persistUnreadSessions(unread: Record<string, boolean>): void {
+  try {
+    window.localStorage.setItem(UNREAD_STORAGE_KEY, JSON.stringify(Object.keys(unread).filter((id) => unread[id])))
+  } catch {
+    // Read state is a convenience; storage can be unavailable.
+  }
+}
+
+function pruneUnread(unread: Record<string, boolean>, sessions: SessionSummary[]): Record<string, boolean> {
+  const valid = new Set(sessions.map((session) => session.id))
+  let changed = false
+  const next: Record<string, boolean> = {}
+  for (const [id, value] of Object.entries(unread)) {
+    if (!value) continue
+    if (valid.has(id)) next[id] = true
+    else changed = true
+  }
+  return changed ? next : unread
+}
 
 function normalizeError(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error)
@@ -89,12 +131,22 @@ export const useAppStore = create<AppState>()((set, get) => ({
   details: {},
   loadingSession: false,
   toasts: [],
+  unreadSessions: loadUnreadSessions(),
 
   async init() {
     try {
       if (!subscribed) {
         subscribed = true
         window.ohMyCc.onHostEvent((event) => get().handleHostEvent(event))
+      }
+      if (!focusBound) {
+        focusBound = true
+        // A completed background session becomes read once its window is
+        // focused and that session is the one on screen.
+        window.addEventListener('focus', () => {
+          const id = get().selectedId
+          if (id) get().markSessionRead(id)
+        })
       }
       const boot = await window.ohMyCc.bootstrap()
       set({
@@ -124,6 +176,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       set({ selectedId: null, loadingSession: false })
       return
     }
+    get().markSessionRead(id)
     set({ selectedId: id, loadingSession: true })
     try {
       const detail = await window.ohMyCc.getSession(id)
@@ -291,11 +344,39 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) }))
   },
 
+  markSessionRead(id) {
+    set((state) => {
+      if (!state.unreadSessions[id]) return state
+      const next = { ...state.unreadSessions }
+      delete next[id]
+      persistUnreadSessions(next)
+      return { unreadSessions: next }
+    })
+  },
+
   handleHostEvent(event) {
     if (event.type === 'session:upsert') {
       set((state) => {
+        const previous = state.sessions.find((session) => session.id === event.session.id)
+        const wasActive = previous?.status === 'running' || previous?.status === 'awaiting_permission'
+        const nowFinished = event.session.status === 'idle' || event.session.status === 'error'
+        const viewing = state.selectedId === event.session.id && document.hasFocus()
+        let unreadSessions = state.unreadSessions
+        if (wasActive && nowFinished) {
+          if (viewing) {
+            if (unreadSessions[event.session.id]) {
+              unreadSessions = { ...unreadSessions }
+              delete unreadSessions[event.session.id]
+              persistUnreadSessions(unreadSessions)
+            }
+          } else if (!unreadSessions[event.session.id]) {
+            unreadSessions = { ...unreadSessions, [event.session.id]: true }
+            persistUnreadSessions(unreadSessions)
+          }
+        }
         const detail = state.details[event.session.id]
         return {
+          unreadSessions,
           sessions: mergeSummary(state.sessions, event.session),
           details: detail
             ? { ...state.details, [event.session.id]: { ...detail, summary: event.session } }
@@ -305,17 +386,31 @@ export const useAppStore = create<AppState>()((set, get) => ({
       return
     }
     if (event.type === 'sessions') {
-      set({ sessions: [...event.sessions].sort((a, b) => b.updatedAt - a.updatedAt) })
+      set((state) => {
+        const unreadSessions = pruneUnread(state.unreadSessions, event.sessions)
+        if (unreadSessions !== state.unreadSessions) persistUnreadSessions(unreadSessions)
+        return {
+          sessions: [...event.sessions].sort((a, b) => b.updatedAt - a.updatedAt),
+          unreadSessions,
+        }
+      })
       return
     }
     if (event.type === 'session:removed') {
       set((state) => {
         const details = { ...state.details }
         delete details[event.sessionId]
+        let unreadSessions = state.unreadSessions
+        if (unreadSessions[event.sessionId]) {
+          unreadSessions = { ...unreadSessions }
+          delete unreadSessions[event.sessionId]
+          persistUnreadSessions(unreadSessions)
+        }
         return {
           sessions: state.sessions.filter((session) => session.id !== event.sessionId),
           details,
           selectedId: state.selectedId === event.sessionId ? null : state.selectedId,
+          unreadSessions,
         }
       })
       return

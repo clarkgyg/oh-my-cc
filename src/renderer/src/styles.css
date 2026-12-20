@@ -413,29 +413,42 @@ summary:focus-visible {
   text-align: left;
 }
 
-.status-dot {
-  flex: 0 0 7px;
+.session-state-indicator {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  display: grid;
+  place-items: center;
+}
+
+.session-state-dot {
+  display: block;
   width: 7px;
   height: 7px;
-  margin-top: 5px;
   border-radius: 50%;
+}
+
+.session-state-dot.is-read {
   background: #5f584f;
 }
 
-.status-dot.status-running {
-  background: var(--amber);
-  box-shadow: 0 0 0 3px rgba(224, 164, 88, 0.12);
-  animation: pulse-dot 1.6s ease-in-out infinite;
+.session-state-dot.is-unread {
+  background: #62c98a;
+  box-shadow: 0 0 0 3px rgba(98, 201, 138, 0.14);
 }
 
-.status-dot.status-awaiting_permission {
-  background: var(--accent);
-  box-shadow: 0 0 0 3px rgba(217, 119, 87, 0.16);
-  animation: pulse-dot 1.2s ease-in-out infinite;
-}
-
-.status-dot.status-error {
+.session-state-dot.is-error {
   background: var(--red);
+  box-shadow: 0 0 0 3px rgba(224, 108, 101, 0.12);
+}
+
+.session-state-spinner {
+  color: var(--amber);
+}
+
+.session-state-spinner.is-permission {
+  color: var(--accent-strong);
 }
 
 .session-text {

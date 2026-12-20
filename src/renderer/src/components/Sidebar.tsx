@@ -5,6 +5,7 @@ import {
   ArchiveRestore,
   Folder,
   FolderOpen,
+  LoaderCircle,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -105,6 +106,7 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const deleteSession = useAppStore((state) => state.deleteSession)
   const settingsWorkspaces = useAppStore((state) => state.settings.workspaces)
   const settingsLastFolder = useAppStore((state) => state.settings.lastFolder)
+  const unreadSessions = useAppStore((state) => state.unreadSessions)
 
   const [query, setQuery] = useState('')
   const [showArchived, setShowArchived] = useState(false)
@@ -250,15 +252,50 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
             {group.list.map((session) => {
               const active = session.id === selectedId
               const editing = editingId === session.id
+              const unread = Boolean(unreadSessions[session.id])
+              const running = session.status === 'running'
+              const awaiting = session.status === 'awaiting_permission'
+              const indicatorTitle = running
+                ? '运行中'
+                : awaiting
+                  ? '等待审批'
+                  : session.status === 'error'
+                    ? '出错'
+                    : unread
+                      ? '已完成，未读'
+                      : '已读'
               return (
-                <div key={session.id} className={`session-item ${active ? 'is-active' : ''}`}>
+                <div
+                  key={session.id}
+                  className={`session-item ${active ? 'is-active' : ''}`}
+                  data-session-id={session.id}
+                >
                   <button
                     type="button"
                     className="session-main"
                     onClick={() => void selectSession(session.id)}
                     title={session.title}
                   >
-                    <span className={`status-dot status-${session.status}`} />
+                    <span
+                      className={`session-state-indicator status-${session.status} ${unread ? 'is-unread' : ''}`}
+                      title={indicatorTitle}
+                      aria-label={indicatorTitle}
+                      role="img"
+                    >
+                      {running || awaiting ? (
+                        <LoaderCircle size={14} className={`session-state-spinner ${awaiting ? 'is-permission' : ''} spin`} />
+                      ) : (
+                        <span
+                          className={`session-state-dot ${
+                            session.status === 'error'
+                              ? 'is-error'
+                              : unread
+                                ? 'is-unread'
+                                : 'is-read'
+                          }`}
+                        />
+                      )}
+                    </span>
                     <span className="session-text">
                       {editing ? (
                         <input

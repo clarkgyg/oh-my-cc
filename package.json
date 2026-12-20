@@ -21,7 +21,8 @@
     "smoke:model:ui": "node scripts/model-ui-smoke.mjs",
     "smoke:workspace:ui": "node scripts/workspace-ui-smoke.mjs",
     "smoke:sidebar:ui": "node scripts/sidebar-group-smoke.mjs",
-    "smoke:sidebar:collapse": "node scripts/sidebar-collapse-smoke.mjs"
+    "smoke:sidebar:collapse": "node scripts/sidebar-collapse-smoke.mjs",
+    "smoke:sidebar:read": "node scripts/sidebar-read-smoke.mjs"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.353",
