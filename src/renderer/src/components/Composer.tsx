@@ -248,7 +248,12 @@ export function Composer({
     el?.scrollIntoView({ block: 'nearest' })
   }, [menuOpen, currentIndex, suggestions.length])
 
-  const canSend = (value.trim().length > 0 || attachments.length > 0) && !sending && !disabled
+  const hasDraft = value.trim().length > 0 || attachments.length > 0
+  const canSend = hasDraft && !sending && !disabled
+  // DSH-style primary action: while running and the draft is empty the single
+  // trailing button is Stop; as soon as there is text (or attachments) it
+  // becomes Send so a correction can be queued without stopping the turn.
+  const primaryStops = Boolean(running && onStop && !hasDraft)
 
   const submit = () => {
     if (!canSend) return
@@ -479,27 +484,28 @@ export function Composer({
               <Paperclip size={16} />
             </button>
           )}
-          {running && onStop && (
+          {primaryStops ? (
             <button
               type="button"
               className="stop-button"
-              onClick={() => void onStop()}
+              onClick={() => void onStop?.()}
               title="停止当前任务"
               aria-label="停止当前任务"
             >
               <Square size={13} fill="currentColor" />
             </button>
+          ) : (
+            <button
+              type="button"
+              className="send-button"
+              disabled={!canSend}
+              onClick={submit}
+              title={running ? '发送纠正指令（不打断当前动作）' : '发送'}
+              aria-label={running ? '发送纠正指令' : '发送'}
+            >
+              <ArrowUp size={17} strokeWidth={2.2} />
+            </button>
           )}
-          <button
-            type="button"
-            className="send-button"
-            disabled={!canSend}
-            onClick={submit}
-            title={running ? '发送纠正指令（不打断当前动作）' : '发送'}
-            aria-label={running ? '发送纠正指令' : '发送'}
-          >
-            <ArrowUp size={17} strokeWidth={2.2} />
-          </button>
         </div>
       </div>
     </div>
