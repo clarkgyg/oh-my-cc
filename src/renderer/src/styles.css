@@ -166,13 +166,8 @@ summary:focus-visible {
 .boot-mark {
   width: 46px;
   height: 46px;
-  border-radius: 14px;
-  display: grid;
-  place-items: center;
-  background: linear-gradient(135deg, #4176e6, #2f62d0);
-  color: #ffffff;
-  font-weight: 800;
-  letter-spacing: -0.03em;
+  display: block;
+  flex-shrink: 0;
 }
 
 .boot-text {
@@ -224,15 +219,7 @@ summary:focus-visible {
   flex: 0 0 28px;
   width: 28px;
   height: 28px;
-  border-radius: 9px;
-  display: grid;
-  place-items: center;
-  background: linear-gradient(135deg, #4176e6, #2f62d0);
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: -0.04em;
-  box-shadow: 0 4px 14px rgba(65,118,230,0.18);
+  display: block;
 }
 
 .brand-text {

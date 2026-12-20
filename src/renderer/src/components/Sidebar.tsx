@@ -19,6 +19,7 @@ import { useAppStore } from '../store'
 import { basename, relativeTime } from '../lib/format'
 import { groupSessionsByWorkspace } from '../lib/workspaceGroups'
 import { collapsedWorkspaceKey, EXPAND_WORKSPACE_EVENT } from '../lib/workspaceEvents'
+import { BrandMark } from './BrandMark'
 import { DeleteSessionDialog } from './DeleteSessionDialog'
 
 const STATUS_TEXT: Record<SessionStatus, string> = {
@@ -152,7 +153,7 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
   return (
     <aside className="sidebar" aria-label="会话侧边栏">
       <div className="brand">
-        <div className="brand-mark">cc</div>
+        <BrandMark className="brand-mark" />
         <div className="brand-text">
           <div className="brand-name">oh-my-cc</div>
           <div className="brand-sub">Claude Code 本地工作台</div>

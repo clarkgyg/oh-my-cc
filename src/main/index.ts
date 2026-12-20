@@ -52,7 +52,20 @@ function preloadPath(): string {
   return path.join(base, 'index.mjs')
 }
 
+function appIconPath(): string | undefined {
+  const names = process.platform === 'win32' ? ['icon.ico', 'icon.png'] : ['icon.png']
+  const bases = [path.join(app.getAppPath(), 'resources'), process.resourcesPath]
+  for (const base of bases) {
+    for (const name of names) {
+      const candidate = path.join(base, name)
+      if (fs.existsSync(candidate)) return candidate
+    }
+  }
+  return undefined
+}
+
 function createWindow(): void {
+  const icon = appIconPath()
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 920,
@@ -62,6 +75,7 @@ function createWindow(): void {
     autoHideMenuBar: true,
     backgroundColor: '#161513',
     title: 'oh-my-cc',
+    ...(icon ? { icon } : {}),
     webPreferences: {
       preload: preloadPath(),
       contextIsolation: true,

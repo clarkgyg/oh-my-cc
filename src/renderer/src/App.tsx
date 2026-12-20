@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AlertCircle, CheckCircle2, Info, LoaderCircle, X } from 'lucide-react'
 import { useAppStore } from './store'
+import { BrandMark } from './components/BrandMark'
 import { NewSession } from './components/NewSession'
 import { SessionView } from './components/SessionView'
 import { SettingsModal } from './components/SettingsModal'
@@ -24,7 +25,7 @@ export default function App() {
   if (!ready) {
     return (
       <div className="boot-screen">
-        <div className="boot-mark">cc</div>
+        <BrandMark className="boot-mark" />
         <div className="boot-text">正在启动 oh-my-cc…</div>
       </div>
     )

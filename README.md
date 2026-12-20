@@ -79,6 +79,7 @@ src/
   preload/index.ts      contextBridge 暴露最小 API
   shared/               IPC 类型、事件类型、五种模式与中文文案
   renderer/             React 界面
+resources/              应用图标（三色几何星芒）：icon.png / icon.ico
 scripts/
   sdk-spike.mjs         Step 0：SDK 原始事件/权限/长连接验证
   host-smoke.ts         Host 级冒烟（真实模型调用）
