@@ -1000,8 +1000,8 @@ summary:focus-visible {
 .composer-input {
   display: block;
   width: 100%;
-  min-height: 24px;
-  max-height: 220px;
+  min-height: 55px;
+  max-height: 286px;
   padding: 2px 2px 4px;
   border: 0;
   outline: none;
