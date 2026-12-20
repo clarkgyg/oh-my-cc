@@ -47,6 +47,22 @@ function StreamingView({ draft }: { draft: StreamingDraft }) {
   )
 }
 
+function ThinkingWaiting() {
+  return (
+    <div className="event event-thinking event-thinking-waiting" role="status" aria-live="polite">
+      <div className="thinking-waiting">
+        <Sparkles size={13} className="thinking-waiting-sparkle" aria-hidden="true" />
+        <span>正在思考</span>
+        <span className="thinking-waiting-dots" aria-hidden="true">
+          <span className="thinking-waiting-dot" />
+          <span className="thinking-waiting-dot" />
+          <span className="thinking-waiting-dot" />
+        </span>
+      </div>
+    </div>
+  )
+}
+
 const EventView = memo(function EventView({ event, cwd }: { event: UiEvent; cwd?: string }) {
   switch (event.kind) {
     case 'user':
@@ -149,6 +165,23 @@ export function Timeline({ detail }: { detail: SessionDetail }) {
   ])
 
   const pendingCount = detail.pendingPermissions.length
+  const hasVisibleStreaming = Boolean(
+    detail.streaming &&
+      (detail.streaming.text.trim().length > 0 ||
+        detail.streaming.thinking.trim().length > 0 ||
+        detail.streaming.toolName),
+  )
+  const hasRunningTool = detail.events.some(
+    (event) => event.kind === 'tool' && event.status === 'running',
+  )
+  const lastEvent = detail.events[detail.events.length - 1]
+  const showWaiting =
+    detail.summary.status === 'running' &&
+    pendingCount === 0 &&
+    !hasVisibleStreaming &&
+    !hasRunningTool &&
+    lastEvent?.kind !== 'result' &&
+    lastEvent?.kind !== 'error'
 
   return (
     <div
@@ -167,7 +200,8 @@ export function Timeline({ detail }: { detail: SessionDetail }) {
         {detail.events.map((event) => (
           <EventView key={event.id} event={event} cwd={detail.summary.cwd} />
         ))}
-        {detail.streaming && <StreamingView draft={detail.streaming} />}
+        {hasVisibleStreaming && detail.streaming && <StreamingView draft={detail.streaming} />}
+        {showWaiting && <ThinkingWaiting />}
         {pendingCount > 0 && (
           <div className="pending-permissions">
             {pendingCount > 1 && <div className="pending-count">有 {pendingCount} 个请求等待审批</div>}

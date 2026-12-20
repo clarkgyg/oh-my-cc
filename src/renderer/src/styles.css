@@ -3030,6 +3030,77 @@ button.session-panel-row:focus-visible {
   word-break: break-word;
 }
 
+.thinking-waiting {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 11px;
+  border-left: 2px solid #d5dae2;
+  color: var(--text-3);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.thinking-waiting-sparkle {
+  flex-shrink: 0;
+  animation: thinking-sparkle-breathe 1.6s ease-in-out infinite;
+}
+
+.thinking-waiting-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 1px;
+}
+
+.thinking-waiting-dot {
+  display: block;
+  width: 3px;
+  height: 3px;
+  border-radius: 999px;
+  background: #9aa1ad;
+  opacity: 0.35;
+  animation: thinking-dot-wave 1.25s ease-in-out infinite;
+}
+
+.thinking-waiting-dot:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.thinking-waiting-dot:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+@keyframes thinking-sparkle-breathe {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes thinking-dot-wave {
+  0%, 60%, 100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thinking-waiting-sparkle,
+  .thinking-waiting-dot {
+    animation: none;
+    opacity: 0.75;
+  }
+}
+
 .event-streaming {
   display: flex;
   flex-direction: column;
