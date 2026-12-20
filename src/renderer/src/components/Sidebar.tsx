@@ -211,7 +211,6 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
       >
         <SquareTerminal size={16} />
         <span>SSH</span>
-        <span className="ssh-entry-hint">主机 · 终端 · 文件</span>
       </button>
 
       <div className={`workspace-heading-row ${searchOpen ? 'is-searching' : ''}`}>
