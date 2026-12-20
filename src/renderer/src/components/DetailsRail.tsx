@@ -1,8 +1,7 @@
 import { useMemo } from 'react'
-import { ChevronRight, FileText, GitBranch, LoaderCircle } from 'lucide-react'
+import { ChevronRight, FileText, LoaderCircle } from 'lucide-react'
 import type { SessionDetail, ToolEvent } from '@shared/types'
-import { modeLabel, toolLabel } from '@shared/modes'
-import { basename } from '../lib/format'
+import { toolLabel } from '@shared/modes'
 import { collectChanges } from '../lib/changes'
 
 export function DetailsRail({
@@ -21,59 +20,9 @@ export function DetailsRail({
   const runningTools = detail.events.filter(
     (event): event is ToolEvent => event.kind === 'tool' && event.status === 'running',
   )
-  const info = detail.info
-  const modelName = info.models?.find((model) => model.value === info.model)?.displayName ?? info.model
-  const mcpServers = info.mcpServers ?? []
-  const connected = mcpServers.filter((server) => server.status === 'connected').length
 
   return (
     <aside className="details-rail" aria-label="会话详情">
-      <section className="rail-card">
-        <div className="rail-title">环境</div>
-        <div className="rail-row">
-          <span className="rail-key">工作目录</span>
-          <button
-            type="button"
-            className="rail-link"
-            title={detail.summary.cwd}
-            onClick={() => void window.ohMyCc.openPath(detail.summary.cwd)}
-          >
-            {basename(detail.summary.cwd) || '未设置'}
-          </button>
-        </div>
-        <div className="rail-path" title={detail.summary.cwd}>
-          {detail.summary.cwd}
-        </div>
-        {detail.summary.gitBranch && (
-          <div className="rail-row">
-            <span className="rail-key">
-              <GitBranch size={13} /> 分支
-            </span>
-            <span className="rail-value">{detail.summary.gitBranch}</span>
-          </div>
-        )}
-        <div className="rail-row">
-          <span className="rail-key">模型</span>
-          <span className="rail-value rail-value-ellipsis" title={info.model}>
-            {modelName ?? '跟随配置'}
-          </span>
-        </div>
-        {info.claudeCodeVersion && (
-          <div className="rail-row">
-            <span className="rail-key">Claude Code</span>
-            <span className="rail-value">{info.claudeCodeVersion}</span>
-          </div>
-        )}
-        {mcpServers.length > 0 && (
-          <div className="rail-row">
-            <span className="rail-key">MCP</span>
-            <span className="rail-value">
-              {connected} / {mcpServers.length} 已连接
-            </span>
-          </div>
-        )}
-      </section>
-
       <section className="rail-card">
         <div className="rail-title">
           <span>变更</span>
@@ -127,13 +76,6 @@ export function DetailsRail({
             ))}
           </div>
         )}
-      </section>
-
-      <section className="rail-card rail-card-muted">
-        <div className="rail-title">权限</div>
-        <div className="rail-empty">
-          当前：{modeLabel(info.permissionMode ?? detail.summary.permissionMode)}。可在输入框下方切换模式。
-        </div>
       </section>
     </aside>
   )
