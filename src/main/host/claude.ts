@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -26,20 +26,29 @@ function readShimCandidates(shimPath: string): string[] {
   return found
 }
 
-function whereClaude(): string[] {
-  try {
-    const output = execFileSync('where.exe', ['claude'], {
-      encoding: 'utf8',
-      windowsHide: true,
-      timeout: 5000,
-    })
-    return output
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-  } catch {
-    return []
-  }
+function runExecutable(file: string, args: string[], timeout: number): Promise<string> {
+  return new Promise((resolve) => {
+    try {
+      execFile(
+        file,
+        args,
+        { encoding: 'utf8', windowsHide: true, timeout },
+        (error, stdout) => {
+          resolve(error ? '' : typeof stdout === 'string' ? stdout : '')
+        },
+      )
+    } catch {
+      resolve('')
+    }
+  })
+}
+
+async function whereClaude(): Promise<string[]> {
+  const output = await runExecutable('where.exe', ['claude'], 5_000)
+  return output
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
 }
 
 /**
@@ -47,7 +56,9 @@ function whereClaude(): string[] {
  * npm `.cmd` shim: Node/Electron should spawn the native exe directly, not go
  * through a shell.
  */
-export function findClaudeExecutable(override?: string | null): { path: string | null; error?: string } {
+export async function findClaudeExecutable(
+  override?: string | null,
+): Promise<{ path: string | null; error?: string }> {
   const candidates: string[] = []
   const add = (value: string | null | undefined) => {
     if (value && value.trim()) candidates.push(value.trim().replace(/^"|"$/g, ''))
@@ -59,7 +70,7 @@ export function findClaudeExecutable(override?: string | null): { path: string |
   const home = os.homedir()
   add(path.join(home, '.local', 'bin', 'claude.exe'))
 
-  for (const found of whereClaude()) {
+  for (const found of await whereClaude()) {
     const ext = path.extname(found).toLowerCase()
     if (ext === '.exe') {
       add(found)
@@ -96,18 +107,15 @@ export function findClaudeExecutable(override?: string | null): { path: string |
   }
 }
 
-export function resolveClaude(override?: string | null): ResolvedClaude {
-  const found = findClaudeExecutable(override)
+export async function resolveClaude(override?: string | null): Promise<ResolvedClaude> {
+  const found = await findClaudeExecutable(override)
   if (!found.path) return { path: null, version: null, error: found.error }
   let version: string | null = null
   try {
-    version = execFileSync(found.path, ['--version'], {
-      encoding: 'utf8',
-      windowsHide: true,
-      timeout: 8000,
-    })
-      .trim()
-      .split(/\r?\n/)[0] ?? null
+    version =
+      (await runExecutable(found.path, ['--version'], 8_000))
+        .trim()
+        .split(/\r?\n/)[0] ?? null
   } catch {
     // Version is diagnostic only; the SDK call itself will surface real errors.
   }

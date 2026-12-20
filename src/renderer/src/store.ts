@@ -4,9 +4,12 @@ import type {
   BootstrapData,
   CreateSessionInput,
   HostEvent,
+  PendingPermission,
   PermissionDecision,
   SessionDetail,
+  SessionRuntimeInfo,
   SessionSummary,
+  StreamingDraft,
   UiEvent,
   UiPermissionMode,
 } from '@shared/types'
@@ -41,7 +44,7 @@ interface AppState {
   setModel: (model: string) => Promise<void>
   setEffort: (effort: string | null) => Promise<void>
   respondPermission: (requestId: string, decision: PermissionDecision) => Promise<void>
-  updateSettings: (patch: Partial<AppSettings>) => Promise<void>
+  updateSettings: (patch: Partial<AppSettings>) => Promise<boolean>
   renameSession: (id: string, title: string) => Promise<void>
   archiveSession: (id: string, archived: boolean) => Promise<boolean>
   deleteSession: (id: string) => Promise<boolean>
@@ -54,6 +57,40 @@ interface AppState {
 
 let subscribed = false
 let focusBound = false
+let sessionRequestSeq = 0
+
+interface DetailBacklog {
+  events: UiEvent[]
+  info?: SessionRuntimeInfo
+  streaming?: StreamingDraft | null
+  hasStreaming?: boolean
+  permissions?: PendingPermission[]
+}
+
+/**
+ * Incremental host events for the session that is currently being loaded.
+ * `selectSession` awaits a snapshot; anything pushed between the snapshot and
+ * the renderer storing it is queued here and applied on commit.
+ */
+const detailBacklog = new Map<string, DetailBacklog>()
+
+function ensureDetailBacklog(id: string): DetailBacklog {
+  let backlog = detailBacklog.get(id)
+  if (!backlog) {
+    backlog = { events: [] }
+    detailBacklog.set(id, backlog)
+  }
+  return backlog
+}
+
+function applyDetailBacklog(detail: SessionDetail, backlog: DetailBacklog): SessionDetail {
+  let next = detail
+  if (backlog.info) next = { ...next, info: { ...next.info, ...backlog.info } }
+  for (const event of backlog.events) next = upsertEvent(next, event)
+  if (backlog.hasStreaming) next = { ...next, streaming: backlog.streaming ?? null }
+  if (backlog.permissions) next = { ...next, pendingPermissions: backlog.permissions }
+  return next
+}
 
 const UNREAD_STORAGE_KEY = 'oh-my-cc:unread-sessions'
 
@@ -174,6 +211,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
 
   async selectSession(id) {
+    const requestId = ++sessionRequestSeq
+    detailBacklog.clear()
     if (id === null) {
       set({ selectedId: null, loadingSession: false })
       return
@@ -182,11 +221,22 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({ selectedId: id, loadingSession: true })
     try {
       const detail = await window.ohMyCc.getSession(id)
-      set((state) => ({
-        loadingSession: false,
-        details: { ...state.details, [id]: detail },
-      }))
+      if (requestId !== sessionRequestSeq) return
+      const backlog = detailBacklog.get(id)
+      detailBacklog.delete(id)
+      set((state) => {
+        if (state.selectedId !== id) return state
+        const latest = state.sessions.find((session) => session.id === id)
+        let nextDetail = latest ? { ...detail, summary: latest } : detail
+        if (backlog) nextDetail = applyDetailBacklog(nextDetail, backlog)
+        return {
+          loadingSession: false,
+          details: { ...state.details, [id]: nextDetail },
+        }
+      })
     } catch (error) {
+      if (requestId !== sessionRequestSeq) return
+      detailBacklog.delete(id)
       set({ loadingSession: false })
       get().toast(normalizeError(error), 'error')
     }
@@ -195,8 +245,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
   async createSession(input) {
     try {
       const detail = await window.ohMyCc.createSession(input)
+      sessionRequestSeq += 1
+      detailBacklog.clear()
       set((state) => ({
         selectedId: detail.summary.id,
+        loadingSession: false,
         sessions: mergeSummary(state.sessions, detail.summary),
         details: { ...state.details, [detail.summary.id]: detail },
       }))
@@ -321,8 +374,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
       } catch {
         // Settings were saved; a refresh failure should not undo them.
       }
+      return true
     } catch (error) {
       get().toast(normalizeError(error), 'error')
+      return false
     }
   },
 
@@ -431,6 +486,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       return
     }
     if (event.type === 'session:removed') {
+      detailBacklog.delete(event.sessionId)
       set((state) => {
         const details = { ...state.details }
         delete details[event.sessionId]
@@ -453,10 +509,19 @@ export const useAppStore = create<AppState>()((set, get) => ({
       set({ settings: event.settings })
       return
     }
+    if (event.type === 'host:error') {
+      get().toast(event.message, 'error')
+      return
+    }
     if (event.type === 'session:event') {
       set((state) => {
         const detail = state.details[event.sessionId]
-        if (!detail) return state
+        if (!detail) {
+          if (state.selectedId === event.sessionId && state.loadingSession) {
+            ensureDetailBacklog(event.sessionId).events.push(event.event)
+          }
+          return state
+        }
         return {
           details: {
             ...state.details,
@@ -469,7 +534,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
     if (event.type === 'session:streaming') {
       set((state) => {
         const detail = state.details[event.sessionId]
-        if (!detail) return state
+        if (!detail) {
+          if (state.selectedId === event.sessionId && state.loadingSession) {
+            const backlog = ensureDetailBacklog(event.sessionId)
+            backlog.streaming = event.streaming
+            backlog.hasStreaming = true
+          }
+          return state
+        }
         return {
           details: {
             ...state.details,
@@ -482,7 +554,13 @@ export const useAppStore = create<AppState>()((set, get) => ({
     if (event.type === 'session:info') {
       set((state) => {
         const detail = state.details[event.sessionId]
-        if (!detail) return state
+        if (!detail) {
+          if (state.selectedId === event.sessionId && state.loadingSession) {
+            const backlog = ensureDetailBacklog(event.sessionId)
+            backlog.info = { ...(backlog.info ?? {}), ...event.info }
+          }
+          return state
+        }
         return {
           details: {
             ...state.details,
@@ -495,7 +573,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
     if (event.type === 'session:permissions') {
       set((state) => {
         const detail = state.details[event.sessionId]
-        if (!detail) return state
+        if (!detail) {
+          if (state.selectedId === event.sessionId && state.loadingSession) {
+            ensureDetailBacklog(event.sessionId).permissions = event.pending
+          }
+          return state
+        }
         return {
           details: {
             ...state.details,

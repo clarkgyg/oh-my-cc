@@ -35,17 +35,45 @@ const DEFAULT_SETTINGS: AppSettings = {
 }
 
 function readJson<T>(file: string, fallback: T): T {
-  try {
-    if (!fs.existsSync(file)) return fallback
-    return JSON.parse(fs.readFileSync(file, 'utf8')) as T
-  } catch {
-    return fallback
+  for (const candidate of [file, `${file}.bak`]) {
+    try {
+      if (!fs.existsSync(candidate)) continue
+      return JSON.parse(fs.readFileSync(candidate, 'utf8')) as T
+    } catch (error) {
+      if (candidate === file && process.env.OH_MY_CC_DEBUG) {
+        console.warn(`[store] failed to read ${path.basename(file)}:`, error)
+      }
+    }
   }
+  return fallback
 }
 
 function writeJson(file: string, value: unknown): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  fs.writeFileSync(file, JSON.stringify(value, null, 2), 'utf8')
+  const directory = path.dirname(file)
+  fs.mkdirSync(directory, { recursive: true })
+  const body = JSON.stringify(value, null, 2)
+  const temporary = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`
+  try {
+    fs.writeFileSync(temporary, body, 'utf8')
+    // Keep the last known-good file as a recovery copy. Only back up content
+    // that still parses, so a corrupt main file cannot overwrite the backup.
+    if (fs.existsSync(file)) {
+      try {
+        JSON.parse(fs.readFileSync(file, 'utf8'))
+        fs.copyFileSync(file, `${file}.bak`)
+      } catch {
+        // The new file below is still written atomically.
+      }
+    }
+    fs.renameSync(temporary, file)
+  } catch (error) {
+    try {
+      if (fs.existsSync(temporary)) fs.unlinkSync(temporary)
+    } catch {
+      // Best effort cleanup of the temporary file.
+    }
+    throw error
+  }
 }
 
 /**

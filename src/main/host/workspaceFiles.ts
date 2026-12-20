@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -29,36 +29,49 @@ function toProjectPath(root: string, file: string): string | null {
   return relative.replace(/\\/g, '/')
 }
 
-function listWithGit(root: string): string[] | null {
-  try {
-    const output = execFileSync(
-      'git',
-      ['-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
-      { encoding: 'utf8', windowsHide: true, timeout: 8000, maxBuffer: 32 * 1024 * 1024 },
-    )
-    const seen = new Set<string>()
-    const files: string[] = []
-    for (const raw of output.split('\0')) {
-      if (!raw) continue
-      const relative = raw.replace(/\\/g, '/')
-      if (seen.has(relative)) continue
-      seen.add(relative)
-      // Cached entries can reference files that were deleted from disk since.
-      try {
-        if (!fs.statSync(path.join(root, ...relative.split('/'))).isFile()) continue
-      } catch {
-        continue
-      }
-      files.push(relative)
-      if (files.length >= MAX_FILES) break
+function listWithGit(root: string): Promise<string[] | null> {
+  return new Promise((resolve) => {
+    try {
+      execFile(
+        'git',
+        ['-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+        {
+          encoding: 'utf8',
+          windowsHide: true,
+          timeout: 8000,
+          maxBuffer: 32 * 1024 * 1024,
+        },
+        async (error, stdout) => {
+          if (error) {
+            resolve(null)
+            return
+          }
+          const seen = new Set<string>()
+          const files: string[] = []
+          for (const raw of stdout.split('\0')) {
+            if (!raw) continue
+            const relative = raw.replace(/\\/g, '/')
+            if (seen.has(relative)) continue
+            seen.add(relative)
+            // Cached entries can reference files that were deleted from disk since.
+            try {
+              if (!(await fs.promises.stat(path.join(root, ...relative.split('/')))).isFile()) continue
+            } catch {
+              continue
+            }
+            files.push(relative)
+            if (files.length >= MAX_FILES) break
+          }
+          resolve(files)
+        },
+      )
+    } catch {
+      resolve(null)
     }
-    return files
-  } catch {
-    return null
-  }
+  })
 }
 
-function listByWalking(root: string): string[] {
+async function listByWalking(root: string): Promise<string[]> {
   const files: string[] = []
   const stack: Array<{ dir: string; depth: number }> = [{ dir: root, depth: 0 }]
   const startedAt = Date.now()
@@ -68,7 +81,7 @@ function listByWalking(root: string): string[] {
     const { dir, depth } = stack.pop() as { dir: string; depth: number }
     let entries: fs.Dirent[]
     try {
-      entries = fs.readdirSync(dir, { withFileTypes: true })
+      entries = await fs.promises.readdir(dir, { withFileTypes: true })
     } catch {
       continue
     }
@@ -96,16 +109,16 @@ function listByWalking(root: string): string[] {
  * the CLI's notion of the workspace; otherwise a bounded directory walk with
  * common build/dependency folders excluded is used.
  */
-export function listWorkspaceFiles(cwd: string): string[] {
+export async function listWorkspaceFiles(cwd: string): Promise<string[]> {
   const raw = cwd?.trim()
   if (!raw) return []
   let root: string
   try {
-    root = fs.realpathSync(path.resolve(raw))
-    if (!fs.statSync(root).isDirectory()) return []
+    root = await fs.promises.realpath(path.resolve(raw))
+    if (!(await fs.promises.stat(root)).isDirectory()) return []
   } catch {
     return []
   }
-  const files = listWithGit(root) ?? listByWalking(root)
+  const files = (await listWithGit(root)) ?? (await listByWalking(root))
   return [...new Set(files)].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))
 }

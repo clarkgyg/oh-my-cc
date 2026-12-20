@@ -40,10 +40,12 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
   const [diffPath, setDiffPath] = useState<string | undefined>(undefined)
   const [catalog, setCatalog] = useState<ModelOption[]>(detail.info.models ?? [])
   const [modelsLoading, setModelsLoading] = useState(false)
+  const [defaultEffort, setDefaultEffort] = useState<string | undefined>(undefined)
   const { attachments, addFiles, removeAttachment, clearAttachments } = usePendingAttachments(toast)
 
   const summary = detail.summary
   const info = detail.info
+  const requestedEffort = info.requestedEffort ?? summary.requestedEffort
   const currentMode = (info.permissionMode ?? summary.permissionMode ?? 'default') as SdkPermissionMode
   const currentUiMode = (currentMode === 'dontAsk' ? 'default' : currentMode) as UiPermissionMode
   const running = summary.status === 'running' || summary.status === 'awaiting_permission'
@@ -96,6 +98,30 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
       alive = false
     }
   }, [summary.cwd, detail.info.models, toast])
+
+  // A session without an explicit effort has no `info.effort` until its
+  // runtime reports one. Read the local default so the slider starts at the
+  // level Claude Code will actually use instead of falling back to `low`.
+  useEffect(() => {
+    let alive = true
+    setDefaultEffort(undefined)
+    if (!summary.cwd || requestedEffort) {
+      return () => {
+        alive = false
+      }
+    }
+    window.ohMyCc
+      .getDefaultEffort(summary.cwd)
+      .then((value) => {
+        if (alive) setDefaultEffort(value ?? undefined)
+      })
+      .catch(() => {
+        // The slider simply waits for the runtime's applied effort.
+      })
+    return () => {
+      alive = false
+    }
+  }, [summary.cwd, requestedEffort])
 
   const send = async () => {
     if (sending || (!text.trim() && attachments.length === 0)) return
@@ -212,8 +238,8 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
                     models={catalog}
                     value={info.requestedModel ?? summary.requestedModel}
                     actualModel={info.model ?? summary.model}
-                    effort={info.requestedEffort ?? summary.requestedEffort}
-                    appliedEffort={info.effort}
+                    effort={requestedEffort}
+                    appliedEffort={info.effort ?? defaultEffort}
                     loading={modelsLoading}
                     onChange={(model) => void setModel(model)}
                     onEffortChange={(effort) => void setEffort(effort)}

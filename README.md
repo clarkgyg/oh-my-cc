@@ -63,7 +63,7 @@ pnpm start        # 运行构建产物
 - 分屏、多窗口、面板自由拖拽/弹出。
 - Chat/Cowork 页签、云会话、SSH/WSL、账号登录、定时任务、语音通话、侧边聊天、提示词建议、插件/MCP/skills 管理界面。运行时能力仍然继承本机配置。
 - 安装包/自动更新（当前用 `pnpm build && pnpm start` 运行）。
-- 尚未完成：输入框 `@` 文件补全弹层、`/` 命令补全弹层、图片粘贴/拖拽附件。斜杠命令仍可直接输入发送。
+- 尚未完成：图片粘贴/拖拽附件（目前通过附件按钮选择文件）。斜杠命令与 `@` 文件引用均支持直接输入或使用补全菜单。
 
 ## 结构
 
@@ -97,6 +97,7 @@ scripts/
 
 ```powershell
 pnpm typecheck
+pnpm test          # Node 内置测试运行器；纯函数与持久化/备份行为，不调用模型
 pnpm build
 pnpm smoke:host     # 会真实调用本机 Claude Code，产生模型用量，并在 .tmp 下建测试会话
 ```
@@ -136,7 +137,7 @@ pnpm smoke:meta:sync     # 需 .tmp/native-sync-cwd 隔离工作区；先跑 NAT
 
 ## 后续优先级
 
-1. 输入体验：`@` 文件补全、`/` 命令补全、图片粘贴/拖拽。
+1. 输入体验：图片粘贴/拖拽附件。
 2. 把变更面板升级为真实 `git diff`（非 git 目录再退回工具记录）。
 3. 完善重命名/归档的界面冒烟与设置路径校验。
 4. `electron-builder` 打包安装程序（原生二进制用 `asarUnpack`/`extraResources`，不要放进 asar）。

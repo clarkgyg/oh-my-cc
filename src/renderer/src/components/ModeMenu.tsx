@@ -82,7 +82,11 @@ export function ModeMenu({ value, onChange, allowBypass, autoSupported, disabled
     setBusy(true)
     setError(null)
     try {
-      await updateSettings({ allowBypassPermissions: true })
+      const saved = await updateSettings({ allowBypassPermissions: true })
+      if (!saved) {
+        setError('保存权限设置失败，未切换权限模式。')
+        return
+      }
       setConfirmingBypass(false)
       await onChange('bypassPermissions')
     } catch (err) {

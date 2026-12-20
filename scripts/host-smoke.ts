@@ -14,7 +14,7 @@ fs.rmSync(dataDir, { recursive: true, force: true })
 fs.mkdirSync(cwd, { recursive: true })
 fs.writeFileSync(path.join(cwd, 'README.md'), '# smoke test\n')
 
-const claude = resolveClaude(null)
+const claude = await resolveClaude(null)
 if (!claude.path) throw new Error(claude.error)
 console.log('[smoke] claude', claude.version, claude.path)
 

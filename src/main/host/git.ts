@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -11,24 +11,12 @@ import type {
 interface CacheEntry {
   branch: string | undefined
   checkedAt: number
+  pending?: Promise<string | undefined>
 }
 
 const cache = new Map<string, CacheEntry>()
 const CACHE_TTL_MS = 4_000
 const WORKTREE_POOL = path.join('.agents', 'worktrees')
-
-function runGit(cwd: string, args: string[]): string | null {
-  try {
-    return execFileSync('git', ['-C', cwd, ...args], {
-      encoding: 'utf8',
-      windowsHide: true,
-      timeout: 3_000,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim()
-  } catch {
-    return null
-  }
-}
 
 interface GitResult {
   ok: boolean
@@ -37,27 +25,45 @@ interface GitResult {
   status: number | null
 }
 
-function runGitResult(cwd: string, args: string[], timeout = 8_000): GitResult {
-  const result = spawnSync('git', ['-C', cwd, ...args], {
-    encoding: 'utf8',
-    windowsHide: true,
-    timeout,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+function runGitResult(cwd: string, args: string[], timeout = 8_000): Promise<GitResult> {
+  return new Promise((resolve) => {
+    try {
+      execFile(
+        'git',
+        ['-C', cwd, ...args],
+        {
+          encoding: 'utf8',
+          windowsHide: true,
+          timeout,
+          env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+          maxBuffer: 32 * 1024 * 1024,
+        },
+        (error, stdout, stderr) => {
+          const out = typeof stdout === 'string' ? stdout.trim() : ''
+          const err = typeof stderr === 'string' ? stderr.trim() : ''
+          const failure = error instanceof Error ? error.message : ''
+          const code = error ? (error as { code?: unknown }).code : 0
+          resolve({
+            ok: !error,
+            stdout: out,
+            stderr: err || failure,
+            status: typeof code === 'number' ? code : null,
+          })
+        },
+      )
+    } catch (error) {
+      resolve({
+        ok: false,
+        stdout: '',
+        stderr: error instanceof Error ? error.message : String(error),
+        status: null,
+      })
+    }
   })
-  const stdout = typeof result.stdout === 'string' ? result.stdout.trim() : ''
-  const stderr = typeof result.stderr === 'string' ? result.stderr.trim() : ''
-  const failure = result.error instanceof Error ? result.error.message : ''
-  return {
-    ok: result.status === 0,
-    stdout,
-    stderr: stderr || failure,
-    status: result.status,
-  }
 }
 
-function gitOutput(cwd: string, args: string[], timeout = 8_000): string | null {
-  const result = runGitResult(cwd, args, timeout)
+async function gitOutput(cwd: string, args: string[], timeout = 8_000): Promise<string | null> {
+  const result = await runGitResult(cwd, args, timeout)
   return result.ok ? result.stdout : null
 }
 
@@ -67,26 +73,29 @@ function gitOutput(cwd: string, args: string[], timeout = 8_000): string | null 
  * contain a placeholder like "HEAD" for folders that were never initialized as
  * a repository; the UI must not show that as a branch.
  */
-export function detectGitBranch(cwd: string | undefined): string | undefined {
+export async function detectGitBranch(cwd: string | undefined): Promise<string | undefined> {
   if (!cwd) return undefined
   const key = cwd.toLowerCase()
   const now = Date.now()
   const cached = cache.get(key)
   if (cached && now - cached.checkedAt < CACHE_TTL_MS) return cached.branch
-
-  let branch: string | undefined
-  if (runGit(cwd, ['rev-parse', '--is-inside-work-tree']) === 'true') {
-    const name = runGit(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])
-    if (name && name !== 'HEAD') branch = name
-  }
-
-  cache.set(key, { branch, checkedAt: now })
-  if (cache.size > 200) {
-    for (const [cacheKey, entry] of cache) {
-      if (now - entry.checkedAt > 60_000) cache.delete(cacheKey)
+  if (cached?.pending) return cached.pending
+  const pending = (async () => {
+    let branch: string | undefined
+    if ((await gitOutput(cwd, ['rev-parse', '--is-inside-work-tree'], 3_000)) === 'true') {
+      const name = await gitOutput(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'], 3_000)
+      if (name && name !== 'HEAD') branch = name
     }
+    cache.set(key, { branch, checkedAt: Date.now() })
+    return branch
+  })()
+  cache.set(key, { branch: cached?.branch, checkedAt: cached?.checkedAt ?? 0, pending })
+  try {
+    return await pending
+  } finally {
+    const current = cache.get(key)
+    if (current?.pending === pending) delete current.pending
   }
-  return branch
 }
 
 export function clearGitBranchCache(): void {
@@ -111,22 +120,26 @@ export function gitRepositoryLabel(url: string): string {
   return lastSlash >= 0 ? normalized.slice(lastSlash + 1) || normalized : normalized
 }
 
-function remoteInfo(root: string, name: string): GitRemoteInfo {
-  const url = gitOutput(root, ['remote', 'get-url', name], 4_000) ?? ''
-  const listed = gitOutput(root, ['for-each-ref', '--format=%(refname:short)', `refs/remotes/${name}`]) ?? ''
-  const branches = [...new Set(
-    listed
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter((line) => line.startsWith(`${name}/`))
-      .map((line) => line.slice(name.length + 1))
-      .filter((branch) => branch && branch !== 'HEAD'),
-  )].sort((a, b) => a.localeCompare(b))
-  return { name, url, repository: gitRepositoryLabel(url), branches }
+async function remoteInfo(root: string, name: string): Promise<GitRemoteInfo> {
+  const [url, listed] = await Promise.all([
+    gitOutput(root, ['remote', 'get-url', name], 4_000),
+    gitOutput(root, ['for-each-ref', '--format=%(refname:short)', `refs/remotes/${name}`]),
+  ])
+  const branches = [
+    ...new Set(
+      (listed ?? '')
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line.startsWith(`${name}/`))
+        .map((line) => line.slice(name.length + 1))
+        .filter((branch) => branch && branch !== 'HEAD'),
+    ),
+  ].sort((a, b) => a.localeCompare(b))
+  return { name, url: url ?? '', repository: gitRepositoryLabel(url ?? ''), branches }
 }
 
 /** Read the Git state used by the New Session branch/worktree controls. */
-export function getGitWorkspaceInfo(cwd: string): GitWorkspaceInfo {
+export async function getGitWorkspaceInfo(cwd: string): Promise<GitWorkspaceInfo> {
   const empty: GitWorkspaceInfo = { isGit: false, localBranches: [], remotes: [] }
   if (!cwd) return empty
   try {
@@ -134,26 +147,24 @@ export function getGitWorkspaceInfo(cwd: string): GitWorkspaceInfo {
   } catch {
     return empty
   }
-  const inside = runGitResult(cwd, ['rev-parse', '--is-inside-work-tree'], 4_000)
+  const inside = await runGitResult(cwd, ['rev-parse', '--is-inside-work-tree'], 4_000)
   if (!inside.ok || inside.stdout !== 'true') return empty
-  const rootRaw = gitOutput(cwd, ['rev-parse', '--show-toplevel'], 4_000)
+  const rootRaw = await gitOutput(cwd, ['rev-parse', '--show-toplevel'], 4_000)
   if (!rootRaw) return empty
   const root = path.resolve(rootRaw)
-  const branch = gitOutput(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 4_000) ?? undefined
-  const commit = gitOutput(cwd, ['rev-parse', '--short', 'HEAD'], 4_000) ?? undefined
-  const localRaw = gitOutput(root, ['for-each-ref', '--format=%(refname:short)', 'refs/heads']) ?? ''
+  const branch = (await gitOutput(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 4_000)) ?? undefined
+  const commit = (await gitOutput(cwd, ['rev-parse', '--short', 'HEAD'], 4_000)) ?? undefined
+  const localRaw = (await gitOutput(root, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'])) ?? ''
   const localBranches = [...new Set(localRaw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean))]
-  const remoteNames = (gitOutput(root, ['remote'], 4_000) ?? '')
+  const remoteNames = ((await gitOutput(root, ['remote'], 4_000)) ?? '')
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean)
-  const remotes = remoteNames
-    .map((name) => remoteInfo(root, name))
-    .sort((a, b) => {
-      if (a.name === 'origin' && b.name !== 'origin') return -1
-      if (b.name === 'origin' && a.name !== 'origin') return 1
-      return a.name.localeCompare(b.name)
-    })
+  const remotes = (await Promise.all(remoteNames.map((name) => remoteInfo(root, name)))).sort((a, b) => {
+    if (a.name === 'origin' && b.name !== 'origin') return -1
+    if (b.name === 'origin' && a.name !== 'origin') return 1
+    return a.name.localeCompare(b.name)
+  })
   return {
     isGit: true,
     root,
@@ -170,7 +181,7 @@ export interface CreatedWorktree {
   base: string
 }
 
-function validateNewBranch(root: string, branch: string): void {
+async function validateNewBranch(root: string, branch: string): Promise<void> {
   if (
     !branch ||
     branch.startsWith('-') ||
@@ -187,9 +198,9 @@ function validateNewBranch(root: string, branch: string): void {
   ) {
     throw new Error(`分支名称「${branch}」不符合 Git 命名规则。`)
   }
-  const checked = runGitResult(root, ['check-ref-format', '--branch', branch], 4_000)
+  const checked = await runGitResult(root, ['check-ref-format', '--branch', branch], 4_000)
   if (!checked.ok) throw new Error(`分支名称「${branch}」不符合 Git 命名规则。`)
-  const exists = runGitResult(root, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], 4_000)
+  const exists = await runGitResult(root, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], 4_000)
   if (exists.ok) throw new Error(`分支「${branch}」已存在，请换一个名称。`)
 }
 
@@ -199,12 +210,12 @@ function validateNewBranch(root: string, branch: string): void {
  * carries a self-ignoring `.gitignore`, mirroring DSH's layout. The returned
  * directory becomes the new Session's working directory.
  */
-export function createSessionWorktree(
+export async function createSessionWorktree(
   cwd: string,
   request: CreateSessionWorktreeInput,
   sessionId: string,
-): CreatedWorktree {
-  const info = getGitWorkspaceInfo(cwd)
+): Promise<CreatedWorktree> {
+  const info = await getGitWorkspaceInfo(cwd)
   if (!info.isGit || !info.root) {
     throw new Error('所选工作区不是 Git 仓库，无法新建工作树。')
   }
@@ -226,7 +237,7 @@ export function createSessionWorktree(
   const branch =
     request.branch?.trim() ||
     `oh-my-cc-${sessionId.slice(0, 8).toLowerCase()}-${randomBytes(2).toString('hex')}`
-  validateNewBranch(root, branch)
+  await validateNewBranch(root, branch)
 
   const pool = path.join(root, WORKTREE_POOL)
   const destination = path.resolve(pool, ...branch.split('/'))
@@ -248,7 +259,7 @@ export function createSessionWorktree(
     throw new Error(`无法准备 worktree 目录：${reason}`)
   }
 
-  const added = runGitResult(
+  const added = await runGitResult(
     root,
     ['worktree', 'add', '-b', branch, destination, baseRef],
     60_000,

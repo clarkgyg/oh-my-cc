@@ -11,6 +11,7 @@ import {
   query,
   renameSession,
   unarchiveSession,
+  type Query,
   type SDKSessionInfo,
   type SessionMessage,
   type SDKUserMessage,
@@ -44,7 +45,11 @@ import { parseAttachmentBlock, type AttachmentPayload, type UserAttachment } fro
 import { toolLabel } from '../../shared/modes'
 import { createSessionWorktree, detectGitBranch } from './git'
 import { isLocalSelectionSuperseded, resolveMetadatum } from './sessionMetadata'
-import { SessionRuntime } from './SessionRuntime'
+import {
+  SessionRuntime,
+  contextUsageFrom,
+  tokenUsageFromModelUsage,
+} from './SessionRuntime'
 import { AppStore, type StoredSessionMeta } from './store'
 import { TranscriptHintsReader, type TranscriptHints } from './transcriptHints'
 import { listWorkspaceFiles as scanWorkspaceFiles } from './workspaceFiles'
@@ -178,6 +183,8 @@ export class SessionManager {
   private readonly defaultEffortPending = new Map<string, Promise<string | null>>()
   private readonly commandCatalogCache = new Map<string, { checkedAt: number; commands: SlashCommandOption[] }>()
   private readonly commandCatalogPending = new Map<string, Promise<SlashCommandOption[]>>()
+  private readonly gitBranches = new Map<string, string | undefined>()
+  private lastStorageErrorAt = 0
 
   constructor(deps: SessionManagerDeps) {
     this.deps = deps
@@ -220,6 +227,7 @@ export class SessionManager {
     // Bring legacy app-only values (custom title / archive flag) into Claude
     // Code the first time this version sees them. Native values always win.
     await this.pushPendingLocalMetadata()
+    await this.refreshGitBranches()
     const ids = new Set<string>([
       ...this.meta.keys(),
       ...this.sdkInfos.keys(),
@@ -350,7 +358,7 @@ export class SessionManager {
       ),
       // SDK session metadata may carry a placeholder like "HEAD" for folders
       // that are not Git repositories. Ask Git itself before showing a branch.
-      gitBranch: detectGitBranch(cwd),
+      gitBranch: cwd ? this.gitBranches.get(cwd.toLowerCase()) : undefined,
       // Claude Code is authoritative whenever it knows this session. The
       // local flag is only a fallback for a session without a native record.
       archived: info ? info.archived === true : (meta?.archived ?? existing?.archived ?? false),
@@ -384,12 +392,39 @@ export class SessionManager {
     if (summary) this.deps.broadcast({ type: 'session:upsert', session: summary })
   }
 
-  private saveMeta(): void {
+  private reportStorageError(error: unknown): void {
+    const now = Date.now()
+    if (now - this.lastStorageErrorAt < 5_000) return
+    this.lastStorageErrorAt = now
+    const detail = error instanceof Error ? error.message : String(error)
+    this.deps.broadcast({
+      type: 'host:error',
+      message: `保存本地会话数据失败：${detail}。请检查磁盘空间和文件权限。`,
+    })
+  }
+
+  private saveMeta(): boolean {
     try {
       this.store.saveMeta(this.meta)
+      return true
     } catch (error) {
       if (process.env.OH_MY_CC_DEBUG) console.warn('[host] save meta failed:', error)
+      this.reportStorageError(error)
+      return false
     }
+  }
+
+  private async refreshGitBranch(cwd: string | undefined): Promise<void> {
+    if (!cwd) return
+    this.gitBranches.set(cwd.toLowerCase(), await detectGitBranch(cwd))
+  }
+
+  private async refreshGitBranches(): Promise<void> {
+    const cwds = new Set<string>()
+    for (const summary of this.summaries.values()) if (summary.cwd) cwds.add(summary.cwd)
+    for (const meta of this.meta.values()) if (meta.cwd) cwds.add(meta.cwd)
+    for (const info of this.sdkInfos.values()) if (info.cwd) cwds.add(info.cwd)
+    await Promise.all([...cwds].map((cwd) => this.refreshGitBranch(cwd)))
   }
 
   private ensureMeta(id: string): StoredSessionMeta {
@@ -598,6 +633,7 @@ export class SessionManager {
         // Fallback values stay in place when Claude Code has no record yet.
       }
     }
+    await this.refreshGitBranch(cwd)
     this.mergeSummary(id)
     if (this.reconcileMeta(id)) this.saveMeta()
     this.emitSummary(id)
@@ -691,7 +727,16 @@ export class SessionManager {
         onClosed: () => {
           if (this.runtimes.get(id) === runtime) this.runtimes.delete(id)
           const current = this.states.get(id)
-          if (current?.info.backgroundTasks?.length) {
+          if (!current) return
+          if (current.pending.length > 0) {
+            current.pending = []
+            this.deps.broadcast({ type: 'session:permissions', sessionId: id, pending: [] })
+          }
+          if (current.streaming) {
+            current.streaming = null
+            this.deps.broadcast({ type: 'session:streaming', sessionId: id, streaming: null })
+          }
+          if (current.info.backgroundTasks?.length) {
             current.info = { ...current.info, backgroundTasks: [] }
             this.deps.broadcast({ type: 'session:info', sessionId: id, info: { ...current.info } })
           }
@@ -750,8 +795,9 @@ export class SessionManager {
 
     const id = randomUUID()
     if (input.worktree) {
-      cwd = createSessionWorktree(cwd, input.worktree, id).cwd
+      cwd = (await createSessionWorktree(cwd, input.worktree, id)).cwd
     }
+    await this.refreshGitBranch(cwd)
     const now = Date.now()
     const requestedModel = input.model?.trim() || undefined
     const requestedEffort = input.effort?.trim() || undefined
@@ -778,6 +824,7 @@ export class SessionManager {
       createdAt: now,
       updatedAt: now,
       status: 'idle',
+      gitBranch: cwd ? this.gitBranches.get(cwd.toLowerCase()) : undefined,
       model: meta.model,
       requestedModel: meta.requestedModel,
       requestedEffort: meta.requestedEffort,
@@ -826,10 +873,68 @@ export class SessionManager {
     await runtime.stopTask(taskId)
   }
 
+  private rememberUsage(id: string, patch: Partial<SessionRuntimeInfo>): void {
+    const state = this.states.get(id)
+    if (!state) return
+    state.info = { ...state.info, ...patch }
+    this.deps.broadcast({ type: 'session:info', sessionId: id, info: { ...state.info } })
+  }
+
+  /**
+   * Run a read-only control request against a short-lived resumed query. This
+   * is used for usage meters on historical sessions so reading a number never
+   * leaves a persistent Claude Code child process behind.
+   */
+  private async withShortLivedSessionQuery<T>(
+    id: string,
+    run: (active: Query) => Promise<T>,
+  ): Promise<T | null> {
+    const claudeExe = this.deps.getClaudeExe()
+    if (!claudeExe) return null
+    const summary = this.summaries.get(id)
+    if (!summary?.cwd) return null
+    const meta = this.meta.get(id)
+    const resumable = meta?.started === true || Boolean(this.sdkInfos.get(id))
+    if (!resumable) return null
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 20_000)
+    let active: Query | null = null
+    try {
+      active = query({
+        prompt: idlePrompt(),
+        options: {
+          cwd: summary.cwd,
+          pathToClaudeCodeExecutable: claudeExe,
+          settingSources: ['user', 'project', 'local'],
+          permissionMode: 'default',
+          abortController: controller,
+          stderr: () => undefined,
+          resume: id,
+        },
+      })
+      return await run(active)
+    } catch {
+      return null
+    } finally {
+      clearTimeout(timer)
+      try {
+        active?.close?.()
+      } catch {
+        // The short-lived usage query is going away.
+      }
+    }
+  }
+
   async getContextUsage(id: string): Promise<ContextUsageInfo | null> {
     await this.ensureState(id)
-    const runtime = this.ensureRuntime(id)
-    return runtime.refreshContextUsage()
+    const runtime = this.runtimes.get(id)
+    const usage = runtime
+      ? await runtime.refreshContextUsage()
+      : await this.withShortLivedSessionQuery(id, async (active) =>
+          contextUsageFrom(await active.getContextUsage({ detail: 'summary' })),
+        )
+    if (usage) this.rememberUsage(id, { contextUsage: usage })
+    return usage
   }
 
   async getTokenUsage(id: string): Promise<TokenUsageInfo | null> {
@@ -842,17 +947,26 @@ export class SessionManager {
       const messages = await getSessionMessages(id, { dir: summary?.cwd })
       const fromHistory = tokenUsageFromTranscript(messages)
       if (fromHistory) {
-        if (state) {
-          state.info = { ...state.info, tokenUsage: fromHistory }
-          this.deps.broadcast({ type: 'session:info', sessionId: id, info: { ...state.info } })
-        }
+        this.rememberUsage(id, { tokenUsage: fromHistory })
         return fromHistory
       }
     } catch {
       // Fall through to the live runtime's usage response.
     }
-    const runtime = this.ensureRuntime(id)
-    return runtime.refreshTokenUsage()
+    const runtime = this.runtimes.get(id)
+    if (runtime) return runtime.refreshTokenUsage()
+    const usage = await this.withShortLivedSessionQuery(id, async (active) => {
+      const raw = await active.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({
+        skipBehaviors: true,
+      })
+      const session =
+        raw && typeof raw === 'object'
+          ? (raw as { session?: { model_usage?: unknown } }).session
+          : undefined
+      return tokenUsageFromModelUsage(session?.model_usage)
+    })
+    if (usage) this.rememberUsage(id, { tokenUsage: usage })
+    return usage
   }
 
   async setPermissionMode(id: string, mode: UiPermissionMode): Promise<SdkPermissionMode> {
@@ -939,7 +1053,7 @@ export class SessionManager {
   }
 
   /** Workspace files for the composer's `@` picker (Git-aware when possible). */
-  listWorkspaceFiles(cwd: string): string[] {
+  async listWorkspaceFiles(cwd: string): Promise<string[]> {
     return scanWorkspaceFiles(cwd)
   }
 
@@ -1174,6 +1288,9 @@ export class SessionManager {
 
   async setArchived(id: string, archived: boolean): Promise<void> {
     const summary = this.summaries.get(id) ?? this.mergeSummary(id)
+    if (archived && summary && (summary.status === 'running' || summary.status === 'awaiting_permission')) {
+      throw new Error('会话正在运行，请先停止它，等状态变为空闲后再归档。')
+    }
     const info = this.sdkInfos.get(id)
     const meta = this.meta.get(id)
     const dir = summary?.cwd || meta?.cwd || info?.cwd

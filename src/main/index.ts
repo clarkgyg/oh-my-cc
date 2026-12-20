@@ -12,6 +12,7 @@ import type {
   UiPermissionMode,
 } from '../shared/types'
 import { mergeWorkspacePaths } from '../shared/workspaces'
+import { PERMISSION_MODES } from '../shared/modes'
 import { resolveClaude, type ResolvedClaude } from './host/claude'
 import { getGitWorkspaceInfo } from './host/git'
 import { SessionManager } from './host/SessionManager'
@@ -21,6 +22,17 @@ let mainWindow: BrowserWindow | null = null
 let manager: SessionManager | null = null
 let settings: AppSettings
 let claudeInfo: ResolvedClaude
+
+const UI_PERMISSION_MODES = new Set<string>(PERMISSION_MODES.map((mode) => mode.id))
+
+function assertPermissionMode(mode: unknown): asserts mode is UiPermissionMode {
+  if (typeof mode !== 'string' || !UI_PERMISSION_MODES.has(mode)) {
+    throw new Error('不支持的权限模式。')
+  }
+  if (mode === 'bypassPermissions' && !settings.allowBypassPermissions) {
+    throw new Error('“绕过权限”模式尚未在设置中启用。')
+  }
+}
 
 // Local UI smoke tests can attach a Chrome DevTools Protocol client to our own
 // renderer. This is opt-in only and never enabled in normal use.
@@ -39,13 +51,13 @@ function sendEvent(event: HostEvent): void {
   }
 }
 
-function refreshClaude(): void {
-  claudeInfo = resolveClaude(settings.claudeExecutablePath)
+async function refreshClaude(): Promise<void> {
+  claudeInfo = await resolveClaude(settings.claudeExecutablePath)
 }
 
 function preloadPath(): string {
   const base = path.join(app.getAppPath(), 'out', 'preload')
-  for (const name of ['index.mjs', 'index.js', 'index.cjs']) {
+  for (const name of ['index.cjs', 'index.mjs', 'index.js']) {
     const candidate = path.join(base, name)
     if (fs.existsSync(candidate)) return candidate
   }
@@ -80,7 +92,7 @@ function createWindow(): void {
       preload: preloadPath(),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   })
 
@@ -108,7 +120,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.bootstrap, async (): Promise<BootstrapData> => {
     if (!manager) throw new Error('Host 尚未初始化。')
     const sessions = await manager.bootstrap()
-    refreshClaude()
+    await refreshClaude()
     return {
       sessions,
       settings,
@@ -159,7 +171,7 @@ function registerIpc(): void {
           : settings.workspaces,
     }
     manager?.getStore().saveSettings(settings)
-    refreshClaude()
+    await refreshClaude()
     sendEvent({ type: 'settings', settings })
     return settings
   })
@@ -179,6 +191,8 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC.createSession, async (_event, input: CreateSessionInput) => {
     if (!manager) throw new Error('Host 尚未初始化。')
+    if (!input || typeof input !== 'object') throw new Error('无效的会话参数。')
+    assertPermissionMode(input.permissionMode)
     const detail = await manager.createSession(input, input.attachments ?? [])
     settings = {
       ...settings,
@@ -217,6 +231,7 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC.setPermissionMode, async (_event, id: string, mode: UiPermissionMode) => {
     if (!manager) throw new Error('Host 尚未初始化。')
+    assertPermissionMode(mode)
     return manager.setPermissionMode(id, mode)
   })
 
@@ -285,11 +300,11 @@ app.on('second-instance', () => {
   }
 })
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   app.setAppUserModelId('com.ohmycc.desktop')
   const dataDir = process.env.OH_MY_CC_DATA_DIR || app.getPath('userData')
   settings = new AppStore(dataDir).loadSettings()
-  refreshClaude()
+  await refreshClaude()
 
   manager = new SessionManager({
     dataDir,

@@ -16,7 +16,7 @@ const cwd = path.join(root, '.tmp', 'delete-smoke-cwd')
 fs.rmSync(dataDir, { recursive: true, force: true })
 fs.mkdirSync(cwd, { recursive: true })
 
-const claude = resolveClaude(null)
+const claude = await resolveClaude(null)
 if (!claude.path) throw new Error(claude.error)
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 

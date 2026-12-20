@@ -285,6 +285,7 @@ export type HostEvent =
   | { type: 'session:streaming'; sessionId: string; streaming: StreamingDraft | null }
   | { type: 'session:permissions'; sessionId: string; pending: PendingPermission[] }
   | { type: 'settings'; settings: AppSettings }
+  | { type: 'host:error'; message: string }
 
 export interface OhMyCcApi {
   bootstrap(): Promise<BootstrapData>

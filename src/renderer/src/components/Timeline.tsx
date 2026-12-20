@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import { AlertCircle, CheckCircle2, Info, Sparkles } from 'lucide-react'
 import type { SessionDetail, StreamingDraft, UiEvent } from '@shared/types'
 import { formatDuration } from '../lib/format'
@@ -47,7 +47,7 @@ function StreamingView({ draft }: { draft: StreamingDraft }) {
   )
 }
 
-function EventView({ event, cwd }: { event: UiEvent; cwd?: string }) {
+const EventView = memo(function EventView({ event, cwd }: { event: UiEvent; cwd?: string }) {
   switch (event.kind) {
     case 'user':
       return (
@@ -117,7 +117,7 @@ function EventView({ event, cwd }: { event: UiEvent; cwd?: string }) {
     default:
       return null
   }
-}
+})
 
 export function Timeline({ detail }: { detail: SessionDetail }) {
   const scrollRef = useRef<HTMLDivElement>(null)

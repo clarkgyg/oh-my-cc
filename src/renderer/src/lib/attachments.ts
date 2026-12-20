@@ -12,6 +12,7 @@ export interface PendingAttachment extends AttachmentPayload {
 }
 
 export const MAX_ATTACHMENTS = 10
+export const MAX_TOTAL_ATTACHMENT_BYTES = 64 * 1024 * 1024
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 const MAX_PDF_BYTES = 32 * 1024 * 1024
 const MAX_TEXT_BYTES = 256 * 1024

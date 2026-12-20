@@ -1,28 +1,5 @@
 import type { ChangeFile } from '../lib/changes'
-
-interface DiffLine {
-  kind: 'add' | 'del' | 'ctx' | 'meta' | 'hunk'
-  text: string
-}
-
-function parsePatch(patch: string): DiffLine[] {
-  const lines: DiffLine[] = []
-  for (const raw of patch.split('\n')) {
-    if (raw.startsWith('Index:') || raw.startsWith('====')) continue
-    if (raw.startsWith('---') || raw.startsWith('+++')) {
-      lines.push({ kind: 'meta', text: raw })
-    } else if (raw.startsWith('@@')) {
-      lines.push({ kind: 'hunk', text: raw })
-    } else if (raw.startsWith('+')) {
-      lines.push({ kind: 'add', text: raw })
-    } else if (raw.startsWith('-')) {
-      lines.push({ kind: 'del', text: raw })
-    } else {
-      lines.push({ kind: 'ctx', text: raw })
-    }
-  }
-  return lines
-}
+import { parsePatch } from '../lib/diffPatch'
 
 export function DiffView({ file }: { file: ChangeFile }) {
   const lines = parsePatch(file.patch)

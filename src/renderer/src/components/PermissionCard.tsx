@@ -140,7 +140,6 @@ export function PermissionCard({ pending, cwd }: { pending: PendingPermission; c
           className="primary-button"
           disabled={busy !== null}
           onClick={() => void decide('allow')}
-          autoFocus={!pending.defaultToNo}
         >
           {busy === 'allow' ? '正在允许…' : isPlan ? '批准计划' : '允许一次'}
         </button>

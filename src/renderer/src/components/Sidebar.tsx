@@ -329,6 +329,12 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
                         <button
                           type="button"
                           role="menuitem"
+                          disabled={session.status === 'running' || session.status === 'awaiting_permission'}
+                          title={
+                            session.status === 'running' || session.status === 'awaiting_permission'
+                              ? '会话正在运行，请先停止后再归档'
+                              : undefined
+                          }
                           onClick={() => {
                             setMenuId(null)
                             void archiveSession(session.id, true)

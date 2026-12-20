@@ -108,7 +108,7 @@ const TOOL_CONTEXT_CATEGORY_IDS = new Set(['system_tools', 'mcp_tools'])
  * DSH's context meter displays. Free space, compaction buffers and deferred
  * tool schemas are excluded, matching the used-context percentage.
  */
-function contextUsageFrom(raw: unknown): ContextUsageInfo | null {
+export function contextUsageFrom(raw: unknown): ContextUsageInfo | null {
   if (!raw || typeof raw !== 'object') return null
   const value = raw as Record<string, unknown>
   const totalTokens = typeof value.totalTokens === 'number' ? Math.max(0, value.totalTokens) : null
@@ -152,7 +152,7 @@ function nonNegativeNumber(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
 }
 
-function tokenUsageFromModelUsage(value: unknown): TokenUsageInfo | null {
+export function tokenUsageFromModelUsage(value: unknown): TokenUsageInfo | null {
   if (!value || typeof value !== 'object') return null
   const entries = Object.values(value as Record<string, unknown>)
   if (entries.length === 0) return null
@@ -181,7 +181,10 @@ function tokenUsageFromModelUsage(value: unknown): TokenUsageInfo | null {
   return info
 }
 
-function tokenUsageFromResult(msg: Record<string, any>): TokenUsageInfo | null {
+function tokenUsageFromResult(
+  msg: Record<string, any>,
+  previous?: TokenUsageInfo,
+): TokenUsageInfo | null {
   const fromModels = tokenUsageFromModelUsage(msg.modelUsage ?? msg.model_usage)
   if (fromModels) return fromModels
   if (!msg.usage || typeof msg.usage !== 'object') return null
@@ -195,12 +198,24 @@ function tokenUsageFromResult(msg: Record<string, any>): TokenUsageInfo | null {
   )
   const output = nonNegativeNumber(usage.output_tokens ?? usage.outputTokens)
   if (uncached + cacheRead + cacheWrite + output === 0) return null
-  return {
+  const turn: TokenUsageInfo = {
     uncachedInputTokens: Math.round(uncached),
     cacheReadTokens: Math.round(cacheRead),
     cacheWriteTokens: Math.round(cacheWrite),
     outputTokens: Math.round(output),
     totalTokens: Math.round(uncached + cacheRead + cacheWrite + output),
+    updatedAt: Date.now(),
+  }
+  // Older CLIs do not send the cumulative `modelUsage`. Their `usage` field
+  // is per-turn in streaming-input sessions, so add it to the running total
+  // instead of replacing the session's usage with only the latest turn.
+  if (!previous) return turn
+  return {
+    uncachedInputTokens: Math.round(previous.uncachedInputTokens + turn.uncachedInputTokens),
+    cacheReadTokens: Math.round(previous.cacheReadTokens + turn.cacheReadTokens),
+    cacheWriteTokens: Math.round(previous.cacheWriteTokens + turn.cacheWriteTokens),
+    outputTokens: Math.round(previous.outputTokens + turn.outputTokens),
+    totalTokens: Math.round(previous.totalTokens + turn.totalTokens),
     updatedAt: Date.now(),
   }
 }
@@ -331,7 +346,10 @@ export class SessionRuntime {
       void this.pump(this.queryInstance)
     } catch (error) {
       this.reportFailure(errorText(error))
+      this.clearDraft()
+      this.drainPending('Claude Code 进程启动失败。')
       this.finishExit()
+      this.deps.handlers.onClosed()
     }
   }
 
@@ -348,6 +366,10 @@ export class SessionRuntime {
     } catch (error) {
       if (!this.disposed) this.reportFailure(errorText(error))
     } finally {
+      if (!this.disposed) {
+        this.clearDraft()
+        this.drainPending('Claude Code 进程已结束。')
+      }
       if (this.queryInstance === activeQuery) this.queryInstance = null
       this.finishExit()
       if (!this.disposed) this.deps.handlers.onClosed()
@@ -1003,7 +1025,7 @@ export class SessionRuntime {
     this.deps.handlers.onEvent(event)
     this.deps.handlers.onStatus('idle')
     this.deps.handlers.onResult({ isError })
-    const tokenUsage = tokenUsageFromResult(msg)
+    const tokenUsage = tokenUsageFromResult(msg, this.info.tokenUsage)
     if (tokenUsage) {
       this.info = { ...this.info, tokenUsage }
       this.deps.handlers.onInfo(this.info)
@@ -1013,22 +1035,22 @@ export class SessionRuntime {
     })
   }
 
+  private drainPending(reason: string): void {
+    for (const [requestId, entry] of this.pending) {
+      entry.cleanup()
+      entry.resolve({ behavior: 'deny', message: reason })
+      this.deps.handlers.onPermissionResolved(requestId)
+    }
+    this.pending.clear()
+  }
+
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
     this.inputClosed = true
     this.finishWaiter()
-    for (const [requestId, entry] of this.pending) {
-      entry.cleanup()
-      entry.resolve({ behavior: 'deny', message: '应用正在关闭。' })
-      this.deps.handlers.onPermissionResolved(requestId)
-    }
-    this.pending.clear()
-    if (this.draftTimer) {
-      clearTimeout(this.draftTimer)
-      this.draftTimer = null
-    }
-    this.draft = null
+    this.drainPending('应用正在关闭。')
+    this.clearDraft()
     try {
       this.queryInstance?.close?.()
     } catch {
