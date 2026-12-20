@@ -12,7 +12,7 @@ export interface PendingAttachment extends AttachmentPayload {
 }
 
 export const MAX_ATTACHMENTS = 10
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 const MAX_PDF_BYTES = 32 * 1024 * 1024
 const MAX_TEXT_BYTES = 256 * 1024
 
@@ -85,7 +85,7 @@ function makeId(): string {
 /**
  * Convert a file chosen in the renderer into Agent SDK content blocks.
  *
- * - images: native image content blocks (up to 5 MB)
+ * - images: native image content blocks (up to 20 MB)
  * - PDFs: native document content blocks (up to 32 MB)
  * - UTF-8 text/code up to 256 KB: inline text with a filename marker
  * - anything else (or oversized text): a local-file reference the agent can
@@ -97,7 +97,7 @@ export async function prepareFileAttachment(file: File): Promise<PendingAttachme
   const imageMediaType = IMAGE_TYPES[extension]
   if (imageMediaType) {
     if (file.size > MAX_IMAGE_BYTES) {
-      throw new Error(`图片「${name}」超过 5 MB，暂不能作为附件发送。`)
+      throw new Error(`图片「${name}」超过 20 MB，暂不能作为附件发送。`)
     }
     const bytes = new Uint8Array(await file.arrayBuffer())
     const info: UserAttachment = {
