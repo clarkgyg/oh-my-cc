@@ -190,10 +190,6 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
         </div>
       </div>
 
-      <div className="workspace-heading-row sidebar-section-heading">
-        <h2 className="workspace-heading">功能区</h2>
-      </div>
-
       <button
         type="button"
         className={`new-session-button ${selectedId === null && !sshViewOpen ? 'is-active' : ''}`}
@@ -202,6 +198,10 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
         <Plus size={16} />
         <span>新建会话</span>
       </button>
+
+      <div className="workspace-heading-row sidebar-section-heading">
+        <h2 className="workspace-heading">功能区</h2>
+      </div>
 
       <button
         type="button"
