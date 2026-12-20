@@ -1560,6 +1560,9 @@ summary:focus-visible {
   display: flex;
   align-items: flex-start;
   gap: 11px;
+  /* Keep the avatar and text on the same left rail as the thinking header
+     below (37px outer offset + 11px padding + 2px border = 50px). */
+  padding-left: 50px;
 }
 
 .assistant-avatar {
@@ -1588,6 +1591,18 @@ summary:focus-visible {
 
 .event-thinking {
   padding-left: 37px;
+}
+
+.event-tool {
+  padding-left: 50px;
+}
+
+.event-error {
+  padding-left: 50px;
+}
+
+.event-streaming > .thinking-block {
+  margin-left: 37px;
 }
 
 .thinking-block {
@@ -1649,13 +1664,13 @@ summary:focus-visible {
   display: flex;
   align-items: center;
   gap: 7px;
-  padding-left: 37px;
+  padding-left: 50px;
   color: var(--text-3);
   font-size: 12.5px;
 }
 
 .event-result {
-  padding-left: 37px;
+  padding-left: 50px;
 }
 
 .result-row {
