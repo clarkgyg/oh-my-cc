@@ -49,6 +49,7 @@ export function TokenUsageMeter({
   const rootRef = useRef<HTMLSpanElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const mountedRef = useRef(true)
+  const requestRef = useRef(0)
 
   useEffect(() => {
     mountedRef.current = true
@@ -62,12 +63,16 @@ export function TokenUsageMeter({
   }, [usage])
 
   useEffect(() => {
+    requestRef.current += 1
     setOpen(false)
     setError(null)
     setLoading(false)
     setSnapshot(usage)
-    // SessionView may be reused while switching sessions; never show the
-    // previous session's token totals for the new one.
+    // DSH keeps the token reading visible without a click. Load the historical
+    // transcript total on mount (or when the session changes) unless the host
+    // already pushed a live reading. SessionView may be reused while switching
+    // sessions; never show the previous session's totals for the new one.
+    if (!usage) void load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId])
 
@@ -92,11 +97,12 @@ export function TokenUsageMeter({
   }, [open])
 
   const load = async (): Promise<void> => {
+    const requestId = ++requestRef.current
     setError(null)
     setLoading(true)
     try {
       const next = await window.ohMyCc.getTokenUsage(sessionId)
-      if (!mountedRef.current) return
+      if (!mountedRef.current || requestId !== requestRef.current) return
       if (next) setSnapshot(next)
       else {
         setSnapshot({
@@ -109,9 +115,9 @@ export function TokenUsageMeter({
         })
       }
     } catch (loadError) {
-      if (mountedRef.current) setError(normalizeError(loadError))
+      if (mountedRef.current && requestId === requestRef.current) setError(normalizeError(loadError))
     } finally {
-      if (mountedRef.current) setLoading(false)
+      if (mountedRef.current && requestId === requestRef.current) setLoading(false)
     }
   }
 
