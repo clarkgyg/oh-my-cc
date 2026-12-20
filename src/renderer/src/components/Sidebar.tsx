@@ -231,11 +231,13 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
                 if (searchCloseTimerRef.current !== null) {
                   window.clearTimeout(searchCloseTimerRef.current)
                 }
-                // Let a click on a filtered session finish selecting it before
-                // the query is cleared and the row collapses.
+                // Only an empty search collapses on blur. A query that still
+                // has characters stays visible with its filtered results.
+                if (query.length > 0) return
                 searchCloseTimerRef.current = window.setTimeout(() => {
                   searchCloseTimerRef.current = null
                   if (document.activeElement === searchInputRef.current) return
+                  if ((searchInputRef.current?.value.length ?? 0) > 0) return
                   closeSearch()
                 }, 120)
               }}
