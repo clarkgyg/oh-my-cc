@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  FolderOpen,
   GitBranch,
   List,
   LoaderCircle,
@@ -9,7 +8,7 @@ import {
 } from 'lucide-react'
 import type { ModelOption, SdkPermissionMode, SessionDetail, UiPermissionMode } from '@shared/types'
 import { useAppStore } from '../store'
-import { basename, normalizeError } from '../lib/format'
+import { normalizeError } from '../lib/format'
 import { toAttachmentPayload } from '../lib/attachments'
 import { usePendingAttachments } from '../lib/usePendingAttachments'
 import { Composer } from './Composer'
@@ -131,15 +130,6 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
             {summary.title}
           </h1>
           <div className="session-header-meta">
-            <button
-              type="button"
-              className="path-chip"
-              title={summary.cwd}
-              onClick={() => void window.ohMyCc.openPath(summary.cwd)}
-            >
-              <FolderOpen size={13} />
-              <span>{basename(summary.cwd)}</span>
-            </button>
             {summary.gitBranch && (
               <span className="branch-chip" title={`Git 分支：${summary.gitBranch}`}>
                 <GitBranch size={12} /> {summary.gitBranch}
