@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   FolderOpen,
   GitBranch,
+  List,
   LoaderCircle,
   PanelRightClose,
   PanelRightOpen,
@@ -17,6 +18,7 @@ import { DiffDrawer } from './DiffDrawer'
 import { ModeMenu, nextEnabledMode } from './ModeMenu'
 import { ModelMenu } from './ModelMenu'
 import { Timeline } from './Timeline'
+import { SessionPanel } from './SessionPanel'
 
 export function SessionView({ detail }: { detail: SessionDetail }) {
   const settings = useAppStore((state) => state.settings)
@@ -29,6 +31,9 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [railOpen, setRailOpen] = useState(false)
+  const [panelOpen, setPanelOpen] = useState(false)
+  const panelRef = useRef<HTMLElement>(null)
+  const panelToggleRef = useRef<HTMLButtonElement>(null)
   const [diffOpen, setDiffOpen] = useState(false)
   const [diffPath, setDiffPath] = useState<string | undefined>(undefined)
   const [catalog, setCatalog] = useState<ModelOption[]>(detail.info.models ?? [])
@@ -40,6 +45,27 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
   const currentMode = (info.permissionMode ?? summary.permissionMode ?? 'default') as SdkPermissionMode
   const currentUiMode = (currentMode === 'dontAsk' ? 'default' : currentMode) as UiPermissionMode
   const running = summary.status === 'running' || summary.status === 'awaiting_permission'
+
+  useEffect(() => {
+    if (!panelOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node
+      if (panelRef.current?.contains(target) || panelToggleRef.current?.contains(target)) return
+      setPanelOpen(false)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      const focusInside = panelRef.current?.contains(document.activeElement) === true
+      setPanelOpen(false)
+      if (focusInside) panelToggleRef.current?.focus()
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [panelOpen])
 
   useEffect(() => {
     let alive = true
@@ -127,15 +153,39 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
             )}
           </div>
         </div>
-        <button
-          type="button"
-          className="icon-button"
-          onClick={() => setRailOpen((value) => !value)}
-          title={railOpen ? '隐藏侧边栏' : '显示侧边栏'}
-          aria-label={railOpen ? '隐藏侧边栏' : '显示侧边栏'}
-        >
-          {railOpen ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
-        </button>
+        <div className="session-header-actions">
+          <button
+            ref={panelToggleRef}
+            type="button"
+            className={`icon-button session-panel-toggle ${panelOpen ? 'is-open' : ''}`}
+            onClick={() => setPanelOpen((value) => !value)}
+            title={panelOpen ? '隐藏会话面板' : '显示会话面板'}
+            aria-label={panelOpen ? '隐藏会话面板' : '显示会话面板'}
+            aria-expanded={panelOpen}
+            aria-controls={panelOpen ? 'session-panel' : undefined}
+          >
+            <List size={18} />
+          </button>
+          <button
+            type="button"
+            className="icon-button sidebar-toggle"
+            onClick={() => setRailOpen((value) => !value)}
+            title={railOpen ? '隐藏侧边栏' : '显示侧边栏'}
+            aria-label={railOpen ? '隐藏侧边栏' : '显示侧边栏'}
+          >
+            {railOpen ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
+          </button>
+          {panelOpen && (
+            <SessionPanel
+              detail={detail}
+              panelRef={panelRef}
+              onOpenChanges={() => {
+                setRailOpen(true)
+                setPanelOpen(false)
+              }}
+            />
+          )}
+        </div>
       </header>
 
       <div className="session-workspace">
