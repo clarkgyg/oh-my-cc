@@ -28,7 +28,7 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
 
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
-  const [railOpen, setRailOpen] = useState(true)
+  const [railOpen, setRailOpen] = useState(false)
   const [diffOpen, setDiffOpen] = useState(false)
   const [diffPath, setDiffPath] = useState<string | undefined>(undefined)
   const [catalog, setCatalog] = useState<ModelOption[]>(detail.info.models ?? [])
