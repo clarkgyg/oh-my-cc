@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, safeStorage, shell } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { IPC } from '../shared/ipc'
@@ -16,10 +16,12 @@ import { PERMISSION_MODES } from '../shared/modes'
 import { resolveClaude, type ResolvedClaude } from './host/claude'
 import { getGitWorkspaceInfo } from './host/git'
 import { SessionManager } from './host/SessionManager'
+import { SshService } from './host/sshService'
 import { AppStore } from './host/store'
 
 let mainWindow: BrowserWindow | null = null
 let manager: SessionManager | null = null
+let sshService: SshService | null = null
 let settings: AppSettings
 let claudeInfo: ResolvedClaude
 
@@ -269,6 +271,78 @@ function registerIpc(): void {
     return getGitWorkspaceInfo(cwd)
   })
 
+  ipcMain.handle(IPC.listSshHosts, async () => sshService?.listHosts() ?? [])
+  ipcMain.handle(IPC.saveSshHost, async (_event, input: Parameters<SshService['saveHost']>[0]) => {
+    if (!sshService) throw new Error('SSH 服务尚未初始化。')
+    return sshService.saveHost(input)
+  })
+  ipcMain.handle(IPC.deleteSshHost, async (_event, alias: string) => {
+    sshService?.deleteHost(alias)
+  })
+  ipcMain.handle(IPC.importSshConfig, async () => {
+    if (!sshService) throw new Error('SSH 服务尚未初始化。')
+    return sshService.importSshConfig()
+  })
+  ipcMain.handle(IPC.testSshHost, async (_event, alias: string) => {
+    if (!sshService) throw new Error('SSH 服务尚未初始化。')
+    return sshService.testHost(alias)
+  })
+  ipcMain.handle(IPC.execSshCommand, async (_event, alias: string, command: string, timeoutMs?: number) => {
+    if (!sshService) throw new Error('SSH 服务尚未初始化。')
+    return sshService.exec(alias, command, timeoutMs)
+  })
+  ipcMain.handle(IPC.clusterSshExec, async (_event, aliases: string[], command: string, timeoutMs?: number) => {
+    if (!sshService) throw new Error('SSH 服务尚未初始化。')
+    return sshService.clusterExec(aliases, command, timeoutMs)
+  })
+  ipcMain.handle(IPC.chooseSshUploadFiles, async () => {
+    const options: Electron.OpenDialogOptions = { title: '选择要上传的文件', properties: ['openFile', 'multiSelections'] }
+    const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+    return result.canceled ? [] : result.filePaths
+  })
+  ipcMain.handle(IPC.chooseSshDownloadPath, async (_event, defaultName: string) => {
+    const options: Electron.SaveDialogOptions = {
+      title: '选择下载保存位置',
+      defaultPath: path.join(app.getPath('downloads'), path.basename(defaultName || 'download')),
+    }
+    const result = mainWindow ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options)
+    return result.canceled || !result.filePath ? null : result.filePath
+  })
+  ipcMain.handle(IPC.listSshDirectory, async (_event, alias: string, target?: string) => {
+    if (!sshService) throw new Error('SSH 服务尚未初始化。')
+    return sshService.listDirectory(alias, target)
+  })
+  ipcMain.handle(IPC.uploadSshFiles, async (_event, alias: string, localPaths: string[], remoteDir: string) => {
+    if (!sshService) throw new Error('SSH 服务尚未初始化。')
+    return sshService.uploadFiles(alias, localPaths, remoteDir)
+  })
+  ipcMain.handle(IPC.downloadSshFile, async (_event, alias: string, remotePath: string, localPath: string) => {
+    if (!sshService) throw new Error('SSH 服务尚未初始化。')
+    await sshService.downloadFile(alias, remotePath, localPath)
+  })
+  ipcMain.handle(IPC.listSshTunnels, async () => sshService?.listTunnels() ?? [])
+  ipcMain.handle(IPC.startSshTunnel, async (_event, input: Parameters<SshService['startTunnel']>[0]) => {
+    if (!sshService) throw new Error('SSH 服务尚未初始化。')
+    return sshService.startTunnel(input)
+  })
+  ipcMain.handle(IPC.stopSshTunnel, async (_event, id: string) => {
+    if (!sshService) throw new Error('SSH 服务尚未初始化。')
+    return sshService.stopTunnel(id)
+  })
+  ipcMain.handle(IPC.sshTerminalOpen, async (_event, input: Parameters<SshService['openTerminal']>[0]) => {
+    if (!sshService) throw new Error('SSH 服务尚未初始化。')
+    return sshService.openTerminal(input)
+  })
+  ipcMain.handle(IPC.sshTerminalWrite, async (_event, sessionId: string, data: string) => {
+    sshService?.writeTerminal(sessionId, data)
+  })
+  ipcMain.handle(IPC.sshTerminalResize, async (_event, sessionId: string, cols: number, rows: number) => {
+    sshService?.resizeTerminal(sessionId, cols, rows)
+  })
+  ipcMain.handle(IPC.sshTerminalClose, async (_event, sessionId: string) => {
+    sshService?.closeTerminal(sessionId)
+  })
+
   ipcMain.handle(
     IPC.respondPermission,
     async (_event, id: string, requestId: string, decision: PermissionDecision, message?: string) => {
@@ -305,6 +379,31 @@ app.whenReady().then(async () => {
   const dataDir = process.env.OH_MY_CC_DATA_DIR || app.getPath('userData')
   settings = new AppStore(dataDir).loadSettings()
   await refreshClaude()
+  sshService = new SshService(
+    dataDir,
+    (event) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(IPC.sshTerminalEvent, event)
+      }
+    },
+    {
+      encrypt: (value) => {
+        try {
+          if (safeStorage.isEncryptionAvailable()) {
+            return `enc:${safeStorage.encryptString(value).toString('base64')}`
+          }
+        } catch {
+          // Fall back to base64 where the OS keyring is unavailable.
+        }
+        return `b64:${Buffer.from(value, 'utf8').toString('base64')}`
+      },
+      decrypt: (stored) => {
+        if (stored.startsWith('enc:')) return safeStorage.decryptString(Buffer.from(stored.slice(4), 'base64'))
+        if (stored.startsWith('b64:')) return Buffer.from(stored.slice(4), 'base64').toString('utf8')
+        throw new Error('不支持的凭据格式。')
+      },
+    },
+  )
 
   manager = new SessionManager({
     dataDir,
@@ -335,4 +434,5 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   manager?.disposeAll()
+  sshService?.dispose()
 })

@@ -1,10 +1,6 @@
 packages:
   - '.'
 
-onlyBuiltDependencies:
-  - electron
-  - esbuild
-
 # The SDK's bundled Claude Code binary is ~326 MB unpacked. This app talks to
 # the already-installed local Claude Code executable instead (see runtime.ts).
 ignoredOptionalDependencies:
@@ -23,3 +19,5 @@ minimumReleaseAgeExclude:
 allowBuilds:
   esbuild: true
   electron: true
+  cpu-features: true
+  ssh2: true

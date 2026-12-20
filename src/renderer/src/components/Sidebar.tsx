@@ -10,6 +10,7 @@ import {
   Plus,
   Search,
   Settings,
+  SquareTerminal,
   Trash2,
   X,
 } from 'lucide-react'
@@ -46,6 +47,8 @@ function readCollapsedWorkspaces(): Set<string> {
 export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const sessions = useAppStore((state) => state.sessions)
   const selectedId = useAppStore((state) => state.selectedId)
+  const sshViewOpen = useAppStore((state) => state.sshViewOpen)
+  const openSshPanel = useAppStore((state) => state.openSshPanel)
   const selectSession = useAppStore((state) => state.selectSession)
   const renameSession = useAppStore((state) => state.renameSession)
   const archiveSession = useAppStore((state) => state.archiveSession)
@@ -162,11 +165,22 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
 
       <button
         type="button"
-        className={`new-session-button ${selectedId === null ? 'is-active' : ''}`}
+        className={`new-session-button ${selectedId === null && !sshViewOpen ? 'is-active' : ''}`}
         onClick={() => void selectSession(null)}
       >
         <Plus size={16} />
         <span>新建会话</span>
+      </button>
+
+      <button
+        type="button"
+        className={`ssh-entry-button ${sshViewOpen ? 'is-active' : ''}`}
+        onClick={openSshPanel}
+        title="SSH 主机、终端、文件传输与端口转发"
+      >
+        <SquareTerminal size={16} />
+        <span>SSH</span>
+        <span className="ssh-entry-hint">主机 · 终端 · 文件</span>
       </button>
 
       <div className="sidebar-search">

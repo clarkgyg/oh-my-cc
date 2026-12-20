@@ -6,12 +6,14 @@ import { NewSession } from './components/NewSession'
 import { SessionView } from './components/SessionView'
 import { SettingsModal } from './components/SettingsModal'
 import { Sidebar } from './components/Sidebar'
+import { SshPanel } from './components/SshPanel'
 
 export default function App() {
   const ready = useAppStore((state) => state.ready)
   const initError = useAppStore((state) => state.initError)
   const init = useAppStore((state) => state.init)
   const selectedId = useAppStore((state) => state.selectedId)
+  const sshViewOpen = useAppStore((state) => state.sshViewOpen)
   const details = useAppStore((state) => state.details)
   const loadingSession = useAppStore((state) => state.loadingSession)
   const toasts = useAppStore((state) => state.toasts)
@@ -50,7 +52,9 @@ export default function App() {
     <div className="app-shell">
       <Sidebar onOpenSettings={() => setSettingsOpen(true)} />
       <main className="main">
-        {selectedId === null ? (
+        {sshViewOpen ? (
+          <SshPanel />
+        ) : selectedId === null ? (
           <NewSession />
         ) : detail ? (
           <SessionView key={selectedId} detail={detail} />

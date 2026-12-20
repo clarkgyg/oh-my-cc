@@ -13,6 +13,97 @@ export type UiPermissionMode = Exclude<SdkPermissionMode, 'dontAsk'>
 
 export type SessionStatus = 'idle' | 'running' | 'awaiting_permission' | 'error'
 
+export type SshAuthKind = 'key' | 'password' | 'agent'
+
+/** Public SSH host metadata; secrets never leave the main process. */
+export interface SshHostSummary {
+  alias: string
+  host: string
+  port: number
+  user: string
+  authKind: SshAuthKind
+  keyPath?: string
+  agentPath?: string
+  description?: string
+  hasPassword: boolean
+  hasPassphrase: boolean
+  updatedAt: number
+}
+
+export interface SshHostInput {
+  alias: string
+  host: string
+  port: number
+  user: string
+  authKind: SshAuthKind
+  keyPath?: string
+  agentPath?: string
+  description?: string
+  /** Empty/omitted on edit preserves the stored secret. */
+  password?: string
+  passphrase?: string
+}
+
+export interface SshImportResult {
+  imported: number
+  skipped: string[]
+}
+
+export interface SshTestResult {
+  ok: boolean
+  message: string
+  server?: string
+}
+
+export interface SshExecResult {
+  alias: string
+  code: number | null
+  stdout: string
+  stderr: string
+  error?: string
+  durationMs: number
+}
+
+export interface SshDirectoryEntry {
+  name: string
+  kind: 'file' | 'directory' | 'symlink' | 'other'
+  size?: number
+  modifiedAt?: number
+}
+
+export interface SshDirectoryListing {
+  path: string
+  entries: SshDirectoryEntry[]
+}
+
+export interface SshTunnelInput {
+  hostAlias: string
+  localPort?: number
+  remoteHost: string
+  remotePort: number
+}
+
+export interface SshTunnelInfo {
+  id: string
+  hostAlias: string
+  localHost: string
+  localPort: number
+  remoteHost: string
+  remotePort: number
+  createdAt: number
+}
+
+export interface SshTerminalOpenInput {
+  sessionId: string
+  hostAlias: string
+  cols: number
+  rows: number
+}
+
+export type SshTerminalEvent =
+  | { type: 'data'; sessionId: string; data: string }
+  | { type: 'exit'; sessionId: string; reason?: string }
+
 export interface ModelOption {
   value: string
   displayName: string
@@ -319,6 +410,26 @@ export interface OhMyCcApi {
   listFileReferences(cwd: string, query: string): Promise<FileReferenceCandidate[]>
   listSlashCommands(cwd?: string): Promise<SlashCommandOption[]>
   getGitWorkspaceInfo(cwd: string): Promise<GitWorkspaceInfo>
+  listSshHosts(): Promise<SshHostSummary[]>
+  saveSshHost(input: SshHostInput): Promise<SshHostSummary>
+  deleteSshHost(alias: string): Promise<void>
+  importSshConfig(): Promise<SshImportResult>
+  testSshHost(alias: string): Promise<SshTestResult>
+  execSshCommand(alias: string, command: string, timeoutMs?: number): Promise<SshExecResult>
+  clusterSshExec(aliases: string[], command: string, timeoutMs?: number): Promise<SshExecResult[]>
+  chooseSshUploadFiles(): Promise<string[]>
+  chooseSshDownloadPath(defaultName: string): Promise<string | null>
+  listSshDirectory(alias: string, path?: string): Promise<SshDirectoryListing>
+  uploadSshFiles(alias: string, localPaths: string[], remoteDir: string): Promise<string[]>
+  downloadSshFile(alias: string, remotePath: string, localPath: string): Promise<void>
+  listSshTunnels(): Promise<SshTunnelInfo[]>
+  startSshTunnel(input: SshTunnelInput): Promise<SshTunnelInfo>
+  stopSshTunnel(id: string): Promise<void>
+  sshTerminalOpen(input: SshTerminalOpenInput): Promise<void>
+  sshTerminalWrite(sessionId: string, data: string): Promise<void>
+  sshTerminalResize(sessionId: string, cols: number, rows: number): Promise<void>
+  sshTerminalClose(sessionId: string): Promise<void>
+  onSshTerminalEvent(listener: (event: SshTerminalEvent) => void): () => void
   respondPermission(
     id: string,
     requestId: string,

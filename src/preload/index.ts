@@ -15,6 +15,16 @@ import type {
   SessionDetail,
   SessionSummary,
   SlashCommandOption,
+  SshDirectoryListing,
+  SshExecResult,
+  SshHostInput,
+  SshHostSummary,
+  SshImportResult,
+  SshTerminalEvent,
+  SshTerminalOpenInput,
+  SshTestResult,
+  SshTunnelInfo,
+  SshTunnelInput,
   TokenUsageInfo,
   UiPermissionMode,
 } from '../shared/types'
@@ -54,6 +64,43 @@ const api: OhMyCcApi = {
   listSlashCommands: (cwd?: string) => ipcRenderer.invoke(IPC.listSlashCommands, cwd) as Promise<SlashCommandOption[]>,
   getGitWorkspaceInfo: (cwd: string) =>
     ipcRenderer.invoke(IPC.getGitWorkspaceInfo, cwd) as Promise<GitWorkspaceInfo>,
+  listSshHosts: () => ipcRenderer.invoke(IPC.listSshHosts) as Promise<SshHostSummary[]>,
+  saveSshHost: (input: SshHostInput) =>
+    ipcRenderer.invoke(IPC.saveSshHost, input) as Promise<SshHostSummary>,
+  deleteSshHost: (alias: string) => ipcRenderer.invoke(IPC.deleteSshHost, alias) as Promise<void>,
+  importSshConfig: () => ipcRenderer.invoke(IPC.importSshConfig) as Promise<SshImportResult>,
+  testSshHost: (alias: string) => ipcRenderer.invoke(IPC.testSshHost, alias) as Promise<SshTestResult>,
+  execSshCommand: (alias: string, command: string, timeoutMs?: number) =>
+    ipcRenderer.invoke(IPC.execSshCommand, alias, command, timeoutMs) as Promise<SshExecResult>,
+  clusterSshExec: (aliases: string[], command: string, timeoutMs?: number) =>
+    ipcRenderer.invoke(IPC.clusterSshExec, aliases, command, timeoutMs) as Promise<SshExecResult[]>,
+  chooseSshUploadFiles: () =>
+    ipcRenderer.invoke(IPC.chooseSshUploadFiles) as Promise<string[]>,
+  chooseSshDownloadPath: (defaultName: string) =>
+    ipcRenderer.invoke(IPC.chooseSshDownloadPath, defaultName) as Promise<string | null>,
+  listSshDirectory: (alias: string, path?: string) =>
+    ipcRenderer.invoke(IPC.listSshDirectory, alias, path) as Promise<SshDirectoryListing>,
+  uploadSshFiles: (alias: string, localPaths: string[], remoteDir: string) =>
+    ipcRenderer.invoke(IPC.uploadSshFiles, alias, localPaths, remoteDir) as Promise<string[]>,
+  downloadSshFile: (alias: string, remotePath: string, localPath: string) =>
+    ipcRenderer.invoke(IPC.downloadSshFile, alias, remotePath, localPath) as Promise<void>,
+  listSshTunnels: () => ipcRenderer.invoke(IPC.listSshTunnels) as Promise<SshTunnelInfo[]>,
+  startSshTunnel: (input: SshTunnelInput) =>
+    ipcRenderer.invoke(IPC.startSshTunnel, input) as Promise<SshTunnelInfo>,
+  stopSshTunnel: (id: string) => ipcRenderer.invoke(IPC.stopSshTunnel, id) as Promise<void>,
+  sshTerminalOpen: (input: SshTerminalOpenInput) =>
+    ipcRenderer.invoke(IPC.sshTerminalOpen, input) as Promise<void>,
+  sshTerminalWrite: (sessionId: string, data: string) =>
+    ipcRenderer.invoke(IPC.sshTerminalWrite, sessionId, data) as Promise<void>,
+  sshTerminalResize: (sessionId: string, cols: number, rows: number) =>
+    ipcRenderer.invoke(IPC.sshTerminalResize, sessionId, cols, rows) as Promise<void>,
+  sshTerminalClose: (sessionId: string) =>
+    ipcRenderer.invoke(IPC.sshTerminalClose, sessionId) as Promise<void>,
+  onSshTerminalEvent: (listener: (event: SshTerminalEvent) => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, payload: SshTerminalEvent) => listener(payload)
+    ipcRenderer.on(IPC.sshTerminalEvent, wrapped)
+    return () => ipcRenderer.removeListener(IPC.sshTerminalEvent, wrapped)
+  },
   respondPermission: (id: string, requestId: string, decision: PermissionDecision, message?: string) =>
     ipcRenderer.invoke(IPC.respondPermission, id, requestId, decision, message) as Promise<void>,
   renameSession: (id: string, title: string) => ipcRenderer.invoke(IPC.renameSession, id, title) as Promise<void>,

@@ -29,6 +29,7 @@ interface AppState {
   runtime: BootstrapData['runtime']
   appVersion: string
   selectedId: string | null
+  sshViewOpen: boolean
   details: Record<string, SessionDetail>
   loadingSession: boolean
   toasts: ToastItem[]
@@ -37,6 +38,7 @@ interface AppState {
 
   init: () => Promise<void>
   selectSession: (id: string | null) => Promise<void>
+  openSshPanel: () => void
   createSession: (input: CreateSessionInput) => Promise<string | null>
   sendMessage: (text: string, attachments?: AttachmentPayload[]) => Promise<boolean>
   interrupt: () => Promise<void>
@@ -167,6 +169,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   runtime: { claudePath: null, claudeVersion: null },
   appVersion: '',
   selectedId: null,
+  sshViewOpen: false,
   details: {},
   loadingSession: false,
   toasts: [],
@@ -213,6 +216,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   async selectSession(id) {
     const requestId = ++sessionRequestSeq
     detailBacklog.clear()
+    if (get().sshViewOpen) set({ sshViewOpen: false })
     if (id === null) {
       set({ selectedId: null, loadingSession: false })
       return
@@ -242,6 +246,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
   },
 
+  openSshPanel() {
+    sessionRequestSeq += 1
+    detailBacklog.clear()
+    set({ sshViewOpen: true, selectedId: null, loadingSession: false })
+  },
+
   async createSession(input) {
     try {
       const detail = await window.ohMyCc.createSession(input)
@@ -249,6 +259,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       detailBacklog.clear()
       set((state) => ({
         selectedId: detail.summary.id,
+        sshViewOpen: false,
         loadingSession: false,
         sessions: mergeSummary(state.sessions, detail.summary),
         details: { ...state.details, [detail.summary.id]: detail },
