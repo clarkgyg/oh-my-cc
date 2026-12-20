@@ -278,6 +278,11 @@ summary:focus-visible {
   padding: 0 4px 0 8px;
 }
 
+.sidebar-section-heading {
+  margin-top: 0;
+  margin-bottom: 4px;
+}
+
 .workspace-search-trigger {
   display: grid;
   place-items: center;
