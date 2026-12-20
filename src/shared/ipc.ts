@@ -20,6 +20,7 @@ export const IPC = {
   listFileReferences: 'files:references',
   listSlashCommands: 'commands:list',
   getGitWorkspaceInfo: 'git:workspaceInfo',
+  readImageAttachment: 'attachments:readImage',
   listSshHosts: 'ssh:hosts:list',
   saveSshHost: 'ssh:hosts:save',
   deleteSshHost: 'ssh:hosts:delete',

@@ -1040,6 +1040,62 @@ summary:focus-visible {
   opacity: 0.45;
 }
 
+.attachment-image-tile {
+  position: relative;
+  flex: 0 0 auto;
+  width: 64px;
+  height: 64px;
+}
+
+.attachment-image-button {
+  display: block;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #dfe3e9;
+  border-radius: 10px;
+  background: #f9fafb;
+  cursor: zoom-in;
+}
+
+.attachment-image-button img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: filter 0.12s;
+}
+
+.attachment-image-button:hover img {
+  filter: brightness(0.94);
+}
+
+.attachment-image-remove {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.62);
+  color: #ffffff;
+  opacity: 0.9;
+}
+
+.attachment-image-remove:hover:not(:disabled) {
+  background: rgba(220, 38, 38, 0.9);
+  opacity: 1;
+}
+
+.attachment-image-remove:disabled {
+  opacity: 0.4;
+}
+
 .composer-input {
   display: block;
   width: 100%;
@@ -2823,6 +2879,73 @@ button.session-panel-row:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.user-attachment-image {
+  display: block;
+  flex: 0 0 auto;
+  width: 86px;
+  height: 86px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.05);
+  cursor: zoom-in;
+}
+
+.user-attachment-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: filter 0.12s;
+}
+
+.user-attachment-image:hover img {
+  filter: brightness(0.94);
+}
+
+.image-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 44px;
+  background: rgba(8, 11, 18, 0.82);
+  backdrop-filter: blur(6px);
+}
+
+.image-lightbox-image {
+  display: block;
+  max-width: 92vw;
+  max-height: 88vh;
+  object-fit: contain;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
+  user-select: none;
+}
+
+.image-lightbox-close {
+  position: fixed;
+  top: 18px;
+  right: 22px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #ffffff;
+}
+
+.image-lightbox-close:hover {
+  background: rgba(0, 0, 0, 0.55);
 }
 
 .event-assistant {

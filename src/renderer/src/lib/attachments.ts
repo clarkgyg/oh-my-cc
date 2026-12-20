@@ -66,6 +66,30 @@ function formatSize(size: number): string {
   return `${(size / 1024 / 1024).toFixed(1)} MB`
 }
 
+async function createImageThumbnail(file: File, mediaType: string, originalBase64: string): Promise<string> {
+  try {
+    const bitmap = await createImageBitmap(file)
+    const maxSide = 320
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height))
+    const width = Math.max(1, Math.round(bitmap.width * scale))
+    const height = Math.max(1, Math.round(bitmap.height * scale))
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('canvas unavailable')
+    context.drawImage(bitmap, 0, 0, width, height)
+    bitmap.close()
+    const thumbnail = canvas.toDataURL('image/webp', 0.82)
+    if (thumbnail && thumbnail !== 'data:,') return thumbnail
+    throw new Error('thumbnail encoding failed')
+  } catch {
+    // If Chromium cannot decode/resize it here, the original data URL still
+    // works as a (larger) thumbnail so the message remains previewable.
+    return `data:${mediaType};base64,${originalBase64}`
+  }
+}
+
 export function formatAttachmentSize(size?: number): string {
   return size == null ? '' : formatSize(size)
 }
@@ -101,18 +125,23 @@ export async function prepareFileAttachment(file: File): Promise<PendingAttachme
       throw new Error(`图片「${name}」超过 20 MB，暂不能作为附件发送。`)
     }
     const bytes = new Uint8Array(await file.arrayBuffer())
+    const base64 = bytesToBase64(bytes)
+    const thumbnail = await createImageThumbnail(file, imageMediaType, base64)
+    const localPath = filePathFor(file)
     const info: UserAttachment = {
       id: makeId(),
       name,
       kind: 'image',
       mediaType: imageMediaType,
       size: file.size,
+      previewDataUrl: thumbnail,
+      ...(localPath ? { path: localPath } : {}),
     }
     const blocks: OutgoingContentBlock[] = [
       { type: 'text', text: formatAttachmentMarker(info) },
       {
         type: 'image',
-        source: { type: 'base64', media_type: imageMediaType, data: bytesToBase64(bytes) },
+        source: { type: 'base64', media_type: imageMediaType, data: base64 },
       },
     ]
     return { info, blocks, previewUrl: URL.createObjectURL(file) }

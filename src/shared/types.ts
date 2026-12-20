@@ -410,6 +410,8 @@ export interface OhMyCcApi {
   listFileReferences(cwd: string, query: string): Promise<FileReferenceCandidate[]>
   listSlashCommands(cwd?: string): Promise<SlashCommandOption[]>
   getGitWorkspaceInfo(cwd: string): Promise<GitWorkspaceInfo>
+  /** Read an image attachment from the machine as a data URL for the original-size preview. */
+  readImageAttachment(path: string): Promise<string | null>
   listSshHosts(): Promise<SshHostSummary[]>
   saveSshHost(input: SshHostInput): Promise<SshHostSummary>
   deleteSshHost(alias: string): Promise<void>

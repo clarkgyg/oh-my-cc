@@ -64,6 +64,8 @@ const api: OhMyCcApi = {
   listSlashCommands: (cwd?: string) => ipcRenderer.invoke(IPC.listSlashCommands, cwd) as Promise<SlashCommandOption[]>,
   getGitWorkspaceInfo: (cwd: string) =>
     ipcRenderer.invoke(IPC.getGitWorkspaceInfo, cwd) as Promise<GitWorkspaceInfo>,
+  readImageAttachment: (path: string) =>
+    ipcRenderer.invoke(IPC.readImageAttachment, path) as Promise<string | null>,
   listSshHosts: () => ipcRenderer.invoke(IPC.listSshHosts) as Promise<SshHostSummary[]>,
   saveSshHost: (input: SshHostInput) =>
     ipcRenderer.invoke(IPC.saveSshHost, input) as Promise<SshHostSummary>,

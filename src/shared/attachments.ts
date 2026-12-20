@@ -7,6 +7,10 @@ export interface UserAttachment {
   kind: AttachmentKind
   size?: number
   mediaType?: string
+  /** Small data-URL thumbnail kept for sent-image history in the app cache. */
+  previewDataUrl?: string
+  /** Original local image path; used to open the full-resolution preview. */
+  path?: string
 }
 
 /**
@@ -117,6 +121,7 @@ export function parseAttachmentBlock(text: string): ParsedAttachmentBlock | null
     kind,
     ...(size != null ? { size } : {}),
     ...(attributes.mediaType ? { mediaType: attributes.mediaType } : {}),
+    ...(attributes.path ? { path: attributes.path } : {}),
   }
   return {
     attachment,
@@ -126,12 +131,14 @@ export function parseAttachmentBlock(text: string): ParsedAttachmentBlock | null
 }
 
 export function attachmentMetadata(payload: AttachmentPayload): UserAttachment {
-  const { id, name, kind, size, mediaType } = payload.info
+  const { id, name, kind, size, mediaType, previewDataUrl, path } = payload.info
   return {
     id,
     name,
     kind,
     ...(size != null ? { size } : {}),
     ...(mediaType ? { mediaType } : {}),
+    ...(previewDataUrl ? { previewDataUrl } : {}),
+    ...(path ? { path } : {}),
   }
 }

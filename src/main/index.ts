@@ -271,6 +271,27 @@ function registerIpc(): void {
     return getGitWorkspaceInfo(cwd)
   })
 
+  ipcMain.handle(IPC.readImageAttachment, async (_event, target: string): Promise<string | null> => {
+    try {
+      if (typeof target !== 'string' || !target) return null
+      const stat = await fs.promises.stat(target)
+      if (!stat.isFile() || stat.size > 25 * 1024 * 1024) return null
+      const mimeByExtension: Record<string, string> = {
+        '.png': 'image/png',
+        '.jpg': 'image/jpeg',
+        '.jpeg': 'image/jpeg',
+        '.gif': 'image/gif',
+        '.webp': 'image/webp',
+      }
+      const mime = mimeByExtension[path.extname(target).toLowerCase()]
+      if (!mime) return null
+      const data = await fs.promises.readFile(target)
+      return `data:${mime};base64,${data.toString('base64')}`
+    } catch {
+      return null
+    }
+  })
+
   ipcMain.handle(IPC.listSshHosts, async () => sshService?.listHosts() ?? [])
   ipcMain.handle(IPC.saveSshHost, async (_event, input: Parameters<SshService['saveHost']>[0]) => {
     if (!sshService) throw new Error('SSH 服务尚未初始化。')
