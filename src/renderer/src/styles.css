@@ -2978,6 +2978,11 @@ summary:focus-visible {
   font-size: 12px;
 }
 
+.setting-row-inline {
+  justify-content: flex-start;
+  gap: 8px;
+}
+
 .setting-value {
   color: var(--text-2);
   font-family: var(--font-mono);

@@ -144,7 +144,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                     </code>
                   </div>
                   {runtime.claudeVersion && (
-                    <div className="setting-row">
+                    <div className="setting-row setting-row-inline">
                       <span>版本</span>
                       <span>{runtime.claudeVersion}</span>
                     </div>
@@ -188,7 +188,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
 
                 <section className="settings-section">
                   <h3>关于</h3>
-                  <div className="setting-row">
+                  <div className="setting-row setting-row-inline">
                     <span>版本</span>
                     <span>{appVersion}</span>
                   </div>
