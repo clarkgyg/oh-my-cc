@@ -1,10 +1,43 @@
 import { useMemo, useState, type RefObject } from 'react'
-import { ChevronDown, ChevronRight, FileDiff, Folder, GitBranch, LoaderCircle } from 'lucide-react'
-import type { SessionDetail, ToolEvent } from '@shared/types'
+import {
+  Bot,
+  ChevronDown,
+  ChevronRight,
+  FileDiff,
+  Folder,
+  GitBranch,
+  ListTodo,
+  LoaderCircle,
+  Monitor,
+  Square,
+  SquareTerminal,
+  Workflow,
+} from 'lucide-react'
+import type { BackgroundTaskInfo, SessionDetail, ToolEvent } from '@shared/types'
 import { toolLabel } from '@shared/modes'
 import { collectChanges } from '../lib/changes'
+import { normalizeError } from '../lib/format'
 
 type PanelSection = 'environment' | 'tasks'
+
+function backgroundTaskTypeInfo(task: BackgroundTaskInfo): {
+  label: string
+  Icon: typeof Folder
+} {
+  switch (task.taskType) {
+    case 'local_bash':
+      return { label: '后台命令', Icon: SquareTerminal }
+    case 'local_agent':
+      return { label: '子代理', Icon: Bot }
+    case 'local_workflow':
+      return { label: '工作流', Icon: Workflow }
+    case 'local_monitor':
+    case 'monitor':
+      return { label: '监控', Icon: Monitor }
+    default:
+      return { label: '后台任务', Icon: ListTodo }
+  }
+}
 
 function splitWorkingDirectory(cwd: string): { name: string; parent: string } {
   const trimmed = cwd.trim()
@@ -32,6 +65,8 @@ export function SessionPanel({
     environment: false,
     tasks: false,
   })
+  const [stopping, setStopping] = useState<Set<string>>(() => new Set())
+  const [panelError, setPanelError] = useState<string | null>(null)
 
   const changes = useMemo(
     () => collectChanges(detail.events, detail.summary.cwd),
@@ -46,6 +81,14 @@ export function SessionPanel({
       ),
     [detail.events],
   )
+  const backgroundTasks = detail.info.backgroundTasks ?? []
+  const backgroundToolUseIds = new Set(
+    backgroundTasks
+      .map((task) => task.toolUseId)
+      .filter((toolUseId): toolUseId is string => Boolean(toolUseId)),
+  )
+  const activeTools = runningTools.filter((tool) => !backgroundToolUseIds.has(tool.toolUseId))
+  const taskCount = activeTools.length + backgroundTasks.length
 
   const cwd = detail.summary.cwd
   const directory = splitWorkingDirectory(cwd)
@@ -54,6 +97,22 @@ export function SessionPanel({
 
   const toggle = (section: PanelSection) => {
     setCollapsed((previous) => ({ ...previous, [section]: !previous[section] }))
+  }
+
+  const stopTask = async (taskId: string) => {
+    setPanelError(null)
+    setStopping((previous) => new Set(previous).add(taskId))
+    try {
+      await window.ohMyCc.stopBackgroundTask(detail.summary.id, taskId)
+    } catch (error) {
+      setPanelError(normalizeError(error))
+    } finally {
+      setStopping((previous) => {
+        const next = new Set(previous)
+        next.delete(taskId)
+        return next
+      })
+    }
   }
 
   return (
@@ -142,7 +201,7 @@ export function SessionPanel({
         )}
       </section>
 
-      {runningTools.length > 0 && (
+      {taskCount > 0 && (
         <section className="session-panel-section">
           <button
             type="button"
@@ -152,7 +211,7 @@ export function SessionPanel({
           >
             <span className="session-panel-section-label">
               任务
-              <span className="session-panel-count">{runningTools.length}</span>
+              <span className="session-panel-count">{taskCount}</span>
             </span>
             {collapsed.tasks ? (
               <ChevronRight size={13} className="session-panel-chevron" aria-hidden="true" />
@@ -162,7 +221,45 @@ export function SessionPanel({
           </button>
           {!collapsed.tasks && (
             <div className="session-panel-rows">
-              {runningTools.map((tool) => (
+              {backgroundTasks.map((task) => {
+                const { label, Icon } = backgroundTaskTypeInfo(task)
+                const isStopping = stopping.has(task.taskId)
+                const title = task.description || label
+                return (
+                  <div
+                    key={`background:${task.taskId}`}
+                    className="session-panel-row session-panel-row-static"
+                    title={`${title}\n${label} · 运行中\n任务 ID：${task.taskId}`}
+                  >
+                    <span
+                      className="session-panel-row-icon session-panel-task-icon"
+                      aria-hidden="true"
+                    >
+                      <LoaderCircle size={14} className="spin" />
+                    </span>
+                    <span className="session-panel-row-body">{title}</span>
+                    <span className="session-panel-row-note session-panel-task-kind">
+                      <Icon size={12} aria-hidden="true" />
+                      {label}
+                    </span>
+                    <button
+                      type="button"
+                      className="session-panel-stop"
+                      disabled={isStopping}
+                      onClick={() => void stopTask(task.taskId)}
+                      aria-label={isStopping ? '正在停止后台任务' : `停止后台任务：${title}`}
+                      title={isStopping ? '正在停止…' : '停止后台任务'}
+                    >
+                      {isStopping ? (
+                        <LoaderCircle size={12} className="spin" />
+                      ) : (
+                        <Square size={10} fill="currentColor" />
+                      )}
+                    </button>
+                  </div>
+                )
+              })}
+              {activeTools.map((tool) => (
                 <div key={tool.id} className="session-panel-row session-panel-row-static">
                   <span className="session-panel-row-icon session-panel-task-icon" aria-hidden="true">
                     <LoaderCircle size={14} className="spin" />
@@ -174,6 +271,11 @@ export function SessionPanel({
             </div>
           )}
         </section>
+      )}
+      {panelError && (
+        <div className="session-panel-error" role="alert">
+          {panelError}
+        </div>
       )}
     </aside>
   )

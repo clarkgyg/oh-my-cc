@@ -31,6 +31,8 @@ const api: OhMyCcApi = {
   // obtain the absolute path of a file chosen through a file input.
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   interrupt: (id: string) => ipcRenderer.invoke(IPC.interrupt, id) as Promise<void>,
+  stopBackgroundTask: (id: string, taskId: string) =>
+    ipcRenderer.invoke(IPC.stopBackgroundTask, id, taskId) as Promise<void>,
   setPermissionMode: (id: string, mode: UiPermissionMode) =>
     ipcRenderer.invoke(IPC.setPermissionMode, id, mode) as Promise<SdkPermissionMode>,
   setModel: (id: string, model: string) => ipcRenderer.invoke(IPC.setModel, id, model) as Promise<void>,

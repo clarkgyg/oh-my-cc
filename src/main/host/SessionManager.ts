@@ -563,6 +563,12 @@ export class SessionManager {
     const state = this.states.get(id)
     if (!state) throw new Error('会话状态尚未加载。')
     const meta = this.ensureMeta(id)
+    // Background tasks belong to one Claude Code process; a restarted process
+    // starts with an empty live set and will report its own snapshot.
+    if (state.info.backgroundTasks?.length) {
+      state.info = { ...state.info, backgroundTasks: [] }
+      this.deps.broadcast({ type: 'session:info', sessionId: id, info: { ...state.info } })
+    }
 
     let runtime!: SessionRuntime
     runtime = new SessionRuntime({
@@ -633,6 +639,11 @@ export class SessionManager {
         },
         onClosed: () => {
           if (this.runtimes.get(id) === runtime) this.runtimes.delete(id)
+          const current = this.states.get(id)
+          if (current?.info.backgroundTasks?.length) {
+            current.info = { ...current.info, backgroundTasks: [] }
+            this.deps.broadcast({ type: 'session:info', sessionId: id, info: { ...current.info } })
+          }
         },
       },
     })
@@ -746,6 +757,12 @@ export class SessionManager {
 
   async interrupt(id: string): Promise<void> {
     await this.runtimes.get(id)?.interrupt()
+  }
+
+  async stopBackgroundTask(id: string, taskId: string): Promise<void> {
+    const runtime = this.runtimes.get(id)
+    if (!runtime) throw new Error('会话当前没有运行中的 Claude Code 进程。')
+    await runtime.stopTask(taskId)
   }
 
   async setPermissionMode(id: string, mode: UiPermissionMode): Promise<SdkPermissionMode> {

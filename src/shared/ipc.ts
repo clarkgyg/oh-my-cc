@@ -9,6 +9,7 @@ export const IPC = {
   listSessions: 'session:list',
   sendMessage: 'session:send',
   interrupt: 'session:interrupt',
+  stopBackgroundTask: 'session:stopBackgroundTask',
   setPermissionMode: 'session:setMode',
   setModel: 'session:setModel',
   getModelCatalog: 'models:list',

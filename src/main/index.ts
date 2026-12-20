@@ -185,6 +185,11 @@ function registerIpc(): void {
     await manager.interrupt(id)
   })
 
+  ipcMain.handle(IPC.stopBackgroundTask, async (_event, id: string, taskId: string) => {
+    if (!manager) throw new Error('Host 尚未初始化。')
+    await manager.stopBackgroundTask(id, taskId)
+  })
+
   ipcMain.handle(IPC.setPermissionMode, async (_event, id: string, mode: UiPermissionMode) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     return manager.setPermissionMode(id, mode)

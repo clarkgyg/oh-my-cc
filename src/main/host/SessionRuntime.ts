@@ -11,6 +11,7 @@ import {
 } from '@anthropic-ai/claude-agent-sdk'
 import type {
   AssistantEvent,
+  BackgroundTaskInfo,
   ErrorEvent,
   ModelOption,
   PendingPermission,
@@ -110,6 +111,7 @@ export class SessionRuntime {
 
   private readonly pending = new Map<string, PendingEntry>()
   private readonly toolStarts = new Map<string, ToolStart>()
+  private backgroundTasks = new Map<string, BackgroundTaskInfo>()
   private draft: StreamingDraft | null = null
   private draftTimer: NodeJS.Timeout | null = null
   private modelsRequested = false
@@ -122,6 +124,7 @@ export class SessionRuntime {
       model: deps.model,
       requestedModel: deps.model,
       permissionMode: deps.initialMode,
+      backgroundTasks: [],
     }
     this.exitPromise = new Promise<void>((resolve) => {
       this.finishExit = () => {
@@ -288,6 +291,11 @@ export class SessionRuntime {
     await this.queryInstance.interrupt()
   }
 
+  async stopTask(taskId: string): Promise<void> {
+    if (!this.queryInstance) throw new Error('会话当前没有运行中的 Claude Code 进程。')
+    await this.queryInstance.stopTask(taskId)
+  }
+
   async setPermissionMode(mode: SdkPermissionMode): Promise<SdkPermissionMode> {
     if (!this.queryInstance) {
       this.info = { ...this.info, permissionMode: mode }
@@ -391,6 +399,11 @@ export class SessionRuntime {
       case 'system':
         if (msg.subtype === 'init') this.handleInit(msg)
         else if (msg.subtype === 'local_command_output') this.handleLocalCommandOutput(msg)
+        else if (msg.subtype === 'background_tasks_changed') this.handleBackgroundTasksChanged(msg)
+        else if (msg.subtype === 'task_started') this.handleTaskStarted(msg)
+        else if (msg.subtype === 'task_updated') this.handleTaskUpdated(msg)
+        else if (msg.subtype === 'task_progress') this.handleTaskProgress(msg)
+        else if (msg.subtype === 'task_notification') this.handleTaskNotification(msg)
         return
       case 'stream_event':
         this.handleStreamEvent(msg)
@@ -467,6 +480,133 @@ export class SessionRuntime {
       timestamp: Date.now(),
     }
     this.deps.handlers.onEvent(event)
+  }
+
+  private mergeBackgroundTask(
+    raw: Record<string, any>,
+    previous?: BackgroundTaskInfo,
+  ): BackgroundTaskInfo | null {
+    const taskId = typeof raw.task_id === 'string' ? raw.task_id : ''
+    if (!taskId) return null
+    const sameRun =
+      previous &&
+      (typeof raw.run_id !== 'string' || !previous.runId || raw.run_id === previous.runId)
+    const base = sameRun ? previous : undefined
+    const taskType =
+      typeof raw.task_type === 'string' && raw.task_type
+        ? raw.task_type
+        : base?.taskType
+    const description =
+      typeof raw.description === 'string' && raw.description
+        ? raw.description
+        : base?.description
+    if (!taskType && !description) return null
+    const task: BackgroundTaskInfo = {
+      ...base,
+      taskId,
+      taskType: taskType ?? 'background',
+      description: description ?? '',
+    }
+    if (typeof raw.run_id === 'string') task.runId = raw.run_id
+    if (typeof raw.subagent_type === 'string' && raw.subagent_type) {
+      task.subagentType = raw.subagent_type
+    }
+    if (typeof raw.parent_task_id === 'string' && raw.parent_task_id) {
+      task.parentTaskId = raw.parent_task_id
+    }
+    if (typeof raw.tool_use_id === 'string') task.toolUseId = raw.tool_use_id
+    if (typeof raw.start_time === 'number') task.startedAt = raw.start_time
+    if (typeof raw.last_tool_name === 'string') task.lastToolName = raw.last_tool_name
+    if (typeof raw.summary === 'string') task.summary = raw.summary
+    return task
+  }
+
+  private emitBackgroundTasks(): void {
+    this.info = { ...this.info, backgroundTasks: [...this.backgroundTasks.values()] }
+    this.deps.handlers.onInfo(this.info)
+  }
+
+  private handleBackgroundTasksChanged(msg: Record<string, any>): void {
+    const next = new Map<string, BackgroundTaskInfo>()
+    if (Array.isArray(msg.tasks)) {
+      for (const raw of msg.tasks as unknown[]) {
+        if (!raw || typeof raw !== 'object') continue
+        const item = raw as Record<string, any>
+        if (item.ambient === true) continue
+        const id = typeof item.task_id === 'string' ? item.task_id : ''
+        if (!id) continue
+        const task = this.mergeBackgroundTask(item, this.backgroundTasks.get(id))
+        if (task) next.set(id, task)
+      }
+    }
+    this.backgroundTasks = next
+    this.emitBackgroundTasks()
+  }
+
+  private handleTaskStarted(msg: Record<string, any>): void {
+    if (msg.ambient === true) return
+    const taskId = typeof msg.task_id === 'string' ? msg.task_id : ''
+    if (!taskId) return
+    const previous = this.backgroundTasks.get(taskId)
+    if (msg.is_backgrounded !== true && !previous) return
+    const task = this.mergeBackgroundTask(msg, previous)
+    if (!task) return
+    this.backgroundTasks.set(taskId, task)
+    this.emitBackgroundTasks()
+  }
+
+  private handleTaskProgress(msg: Record<string, any>): void {
+    const taskId = typeof msg.task_id === 'string' ? msg.task_id : ''
+    const previous = this.backgroundTasks.get(taskId)
+    if (!previous) return
+    const next: BackgroundTaskInfo = {
+      ...previous,
+      ...(typeof msg.description === 'string' && msg.description
+        ? { description: msg.description }
+        : {}),
+      ...(typeof msg.last_tool_name === 'string'
+        ? { lastToolName: msg.last_tool_name }
+        : {}),
+      ...(typeof msg.summary === 'string' ? { summary: msg.summary } : {}),
+    }
+    if (
+      next.description === previous.description &&
+      next.lastToolName === previous.lastToolName &&
+      next.summary === previous.summary
+    ) {
+      return
+    }
+    this.backgroundTasks.set(taskId, next)
+    this.emitBackgroundTasks()
+  }
+
+  private handleTaskUpdated(msg: Record<string, any>): void {
+    const taskId = typeof msg.task_id === 'string' ? msg.task_id : ''
+    const previous = this.backgroundTasks.get(taskId)
+    if (!previous) return
+    if (typeof msg.run_id === 'string' && previous.runId && msg.run_id < previous.runId) return
+    const patch = msg.patch && typeof msg.patch === 'object' ? (msg.patch as Record<string, any>) : {}
+    if (patch.is_backgrounded === false) {
+      this.backgroundTasks.delete(taskId)
+      this.emitBackgroundTasks()
+      return
+    }
+    const status = typeof patch.status === 'string' ? patch.status : ''
+    if (status === 'completed' || status === 'failed' || status === 'killed') {
+      this.backgroundTasks.delete(taskId)
+      this.emitBackgroundTasks()
+      return
+    }
+    if (typeof patch.description === 'string' && patch.description && patch.description !== previous.description) {
+      this.backgroundTasks.set(taskId, { ...previous, description: patch.description })
+      this.emitBackgroundTasks()
+    }
+  }
+
+  private handleTaskNotification(msg: Record<string, any>): void {
+    const taskId = typeof msg.task_id === 'string' ? msg.task_id : ''
+    if (!taskId) return
+    if (this.backgroundTasks.delete(taskId)) this.emitBackgroundTasks()
   }
 
   private ensureDraft(): StreamingDraft {

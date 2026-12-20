@@ -63,6 +63,21 @@ export interface SessionRuntimeInfo {
   autoModeSupported?: boolean
   apiKeySource?: string
   servedByAnthropic?: boolean
+  /** Live background tasks reported by the current Claude Code process. */
+  backgroundTasks?: BackgroundTaskInfo[]
+}
+
+export interface BackgroundTaskInfo {
+  taskId: string
+  runId?: string
+  taskType: string
+  description: string
+  subagentType?: string
+  parentTaskId?: string
+  toolUseId?: string
+  startedAt?: number
+  lastToolName?: string
+  summary?: string
 }
 
 export interface PendingPermission {
@@ -216,6 +231,7 @@ export interface OhMyCcApi {
   sendMessage(id: string, text: string, attachments?: AttachmentPayload[]): Promise<void>
   getPathForFile(file: File): string
   interrupt(id: string): Promise<void>
+  stopBackgroundTask(id: string, taskId: string): Promise<void>
   setPermissionMode(id: string, mode: UiPermissionMode): Promise<SdkPermissionMode>
   setModel(id: string, model: string): Promise<void>
   getModelCatalog(cwd?: string): Promise<ModelOption[]>
