@@ -13,6 +13,8 @@ export interface StoredSessionMeta {
   /** Explicit choice that Claude Code may not have observed yet (unsent selection). */
   requestedModel?: string
   requestedModelAt?: number
+  /** Explicit reasoning effort chosen by the user; absent means model default. */
+  requestedEffort?: string
   /** Explicit mode that Claude Code may not have observed yet (unsent selection). */
   permissionMode?: SdkPermissionMode
   permissionModeAt?: number
@@ -108,6 +110,9 @@ export class AppStore {
       if (typeof meta.model === 'string') clean.model = meta.model
       if (typeof meta.requestedModel === 'string') clean.requestedModel = meta.requestedModel
       if (typeof meta.requestedModelAt === 'number') clean.requestedModelAt = meta.requestedModelAt
+      if (typeof meta.requestedEffort === 'string' && meta.requestedEffort) {
+        clean.requestedEffort = meta.requestedEffort
+      }
       if (typeof meta.permissionMode === 'string') clean.permissionMode = meta.permissionMode
       if (typeof meta.permissionModeAt === 'number') clean.permissionModeAt = meta.permissionModeAt
       if (typeof meta.title === 'string') clean.title = meta.title

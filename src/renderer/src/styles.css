@@ -2147,7 +2147,7 @@ summary:focus-visible {
   bottom: calc(100% + 8px);
   z-index: 61;
   width: 330px;
-  max-height: 350px;
+  max-height: min(480px, 62vh);
   overflow-y: auto;
   padding: 6px;
   border: 1px solid #dfe3e9;
@@ -2217,6 +2217,100 @@ summary:focus-visible {
 .model-option-desc {
   color: var(--text-3);
   font-size: 11px;
+}
+
+.model-trigger-effort {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: #eef1f5;
+  color: var(--text-2);
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.model-effort-section {
+  position: sticky;
+  bottom: -6px;
+  z-index: 1;
+  margin: 4px -6px -6px;
+  padding: 5px 6px 3px;
+  border-top: 1px solid #edf0f4;
+  background: #ffffff;
+}
+
+.model-effort-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 9px 6px;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+
+.model-effort-head span:last-child {
+  font-size: 10.5px;
+  color: #81858c;
+}
+
+.model-effort-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 0 3px 3px;
+}
+
+.model-effort-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid #e8ecf1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.model-effort-option:hover {
+  background: #f6f8fb;
+  border-color: #d5deea;
+}
+
+.model-effort-option.is-active {
+  background: #eef3fc;
+  border-color: #b9ccf2;
+  color: #1d4ed8;
+}
+
+.model-effort-label {
+  flex-shrink: 0;
+  font-weight: 500;
+}
+
+.model-effort-raw {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+}
+
+.model-effort-option.is-active .model-effort-raw {
+  color: #3b63b8;
+}
+
+.model-effort-option > svg {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--accent);
 }
 
 /* ---------- session view ---------- */

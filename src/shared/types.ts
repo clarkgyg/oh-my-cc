@@ -20,6 +20,10 @@ export interface ModelOption {
   /** Concrete model id this option resolves to, as reported by Claude Code. */
   resolvedModel?: string
   supportsAutoMode?: boolean
+  /** Whether the local Claude Code model supports reasoning effort levels. */
+  supportsEffort?: boolean
+  /** Effort levels offered by the local Claude Code for this model. */
+  supportedEffortLevels?: string[]
 }
 
 /** One slash command reported by the local Claude Code CLI for a workspace. */
@@ -70,6 +74,8 @@ export interface SessionSummary {
   model?: string
   /** Model value explicitly chosen by the user; undefined means follow config. */
   requestedModel?: string
+  /** Reasoning effort explicitly chosen by the user; undefined means model default. */
+  requestedEffort?: string
   permissionMode?: SdkPermissionMode
   /** true when the session has a Claude Code transcript that can be resumed. */
   resumable?: boolean
@@ -79,6 +85,10 @@ export interface SessionRuntimeInfo {
   model?: string
   /** Model value explicitly chosen by the user; undefined means follow config. */
   requestedModel?: string
+  /** Reasoning effort explicitly chosen by the user; undefined means model default. */
+  requestedEffort?: string
+  /** Effective reasoning effort reported by local Claude Code after clamping/defaults. */
+  effort?: string
   permissionMode?: SdkPermissionMode
   claudeCodeVersion?: string
   tools?: string[]
@@ -257,6 +267,8 @@ export interface CreateSessionInput {
   cwd: string
   permissionMode: UiPermissionMode
   model?: string
+  /** Reasoning effort level from local Claude Code's supportedEffortLevels. */
+  effort?: string
   text: string
   attachments?: AttachmentPayload[]
   worktree?: CreateSessionWorktreeInput
@@ -291,6 +303,7 @@ export interface OhMyCcApi {
   getTokenUsage(id: string): Promise<TokenUsageInfo | null>
   setPermissionMode(id: string, mode: UiPermissionMode): Promise<SdkPermissionMode>
   setModel(id: string, model: string): Promise<void>
+  setEffort(id: string, effort: string | null): Promise<void>
   getModelCatalog(cwd?: string): Promise<ModelOption[]>
   listWorkspaceFiles(cwd: string): Promise<string[]>
   listSlashCommands(cwd?: string): Promise<SlashCommandOption[]>

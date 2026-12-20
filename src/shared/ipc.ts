@@ -14,6 +14,7 @@ export const IPC = {
   getTokenUsage: 'session:getTokenUsage',
   setPermissionMode: 'session:setMode',
   setModel: 'session:setModel',
+  setEffort: 'session:setEffort',
   getModelCatalog: 'models:list',
   listWorkspaceFiles: 'files:list',
   listSlashCommands: 'commands:list',

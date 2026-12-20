@@ -211,6 +211,11 @@ function registerIpc(): void {
     await manager.setModel(id, model)
   })
 
+  ipcMain.handle(IPC.setEffort, async (_event, id: string, effort: string | null) => {
+    if (!manager) throw new Error('Host 尚未初始化。')
+    await manager.setEffort(id, effort)
+  })
+
   ipcMain.handle(IPC.getModelCatalog, async (_event, cwd?: string) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     return manager.getModelCatalog(cwd)

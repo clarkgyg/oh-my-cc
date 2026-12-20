@@ -2,6 +2,18 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, Cpu } from 'lucide-react'
 import type { ModelOption } from '@shared/types'
 
+const EFFORT_LABELS: Record<string, string> = {
+  low: '低',
+  medium: '中',
+  high: '高',
+  xhigh: '超高',
+  max: '最大',
+}
+
+export function effortDisplayName(level: string): string {
+  return EFFORT_LABELS[level] ?? level
+}
+
 export function modelDisplayName(model: ModelOption): string {
   if (model.value === 'default') return '跟随本机配置'
   return model.displayName || model.value
@@ -37,12 +49,27 @@ interface ModelMenuProps {
   value?: string
   /** Actual resolved model reported by the SDK init event. */
   actualModel?: string
+  /** Explicit reasoning effort from the active model's supportedEffortLevels. */
+  effort?: string
+  /** Effective effort reported by local Claude Code (after model defaults/clamping). */
+  appliedEffort?: string
   loading?: boolean
   disabled?: boolean
   onChange: (value: string) => void | Promise<void>
+  onEffortChange?: (effort: string | null) => void | Promise<void>
 }
 
-export function ModelMenu({ models, value, actualModel, loading = false, disabled = false, onChange }: ModelMenuProps) {
+export function ModelMenu({
+  models,
+  value,
+  actualModel,
+  effort,
+  appliedEffort,
+  loading = false,
+  disabled = false,
+  onChange,
+  onEffortChange,
+}: ModelMenuProps) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
 
@@ -70,6 +97,12 @@ export function ModelMenu({ models, value, actualModel, loading = false, disable
       ? modelDisplayName(requested)
       : actualModel ?? (value || '跟随配置')
   const unavailable = models.length === 0
+  const effortLevels = active?.supportedEffortLevels ?? []
+  const effortAvailable = Boolean(onEffortChange && active?.supportsEffort !== false && effortLevels.length > 0)
+  const activeEffort = effort && effortLevels.includes(effort) ? effort : undefined
+  const shownEffort =
+    activeEffort ?? (appliedEffort && effortLevels.includes(appliedEffort) ? appliedEffort : undefined)
+  const triggerLabel = shownEffort ? `${label} · ${effortDisplayName(shownEffort)}` : label
 
   return (
     <div className="model-menu" ref={rootRef}>
@@ -80,10 +113,15 @@ export function ModelMenu({ models, value, actualModel, loading = false, disable
         onClick={() => setOpen((current) => !current)}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={label}
+        title={triggerLabel}
       >
         <Cpu size={14} />
         <span className="model-trigger-label">{label}</span>
+        {shownEffort && (
+          <span className="model-trigger-effort" title={activeEffort ? undefined : '模型默认推理等级'}>
+            {effortDisplayName(shownEffort)}
+          </span>
+        )}
         <ChevronDown size={13} />
       </button>
 
@@ -105,6 +143,9 @@ export function ModelMenu({ models, value, actualModel, loading = false, disable
                 className={`model-option ${isActive ? 'is-active' : ''}`}
                 onClick={() => {
                   setOpen(false)
+                  if (effort && !(model.supportedEffortLevels ?? []).includes(effort)) {
+                    void onEffortChange?.(null)
+                  }
                   void onChange(model.value)
                 }}
               >
@@ -121,6 +162,55 @@ export function ModelMenu({ models, value, actualModel, loading = false, disable
               </button>
             )
           })}
+          {effortAvailable && (
+            <div className="model-effort-section" role="group" aria-label="推理等级">
+              <div className="model-effort-head">
+                <span>推理等级</span>
+                <span>来自本机 Claude Code</span>
+              </div>
+              <div className="model-effort-grid">
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={activeEffort === undefined}
+                  className={`model-effort-option ${activeEffort === undefined ? 'is-active' : ''}`}
+                  title="使用当前模型的默认推理等级"
+                  onClick={() => {
+                    setOpen(false)
+                    void onEffortChange?.(null)
+                  }}
+                >
+                  <span className="model-effort-label">默认</span>
+                  {activeEffort === undefined && shownEffort && (
+                    <span className="model-effort-raw">当前 {effortDisplayName(shownEffort)}</span>
+                  )}
+                  {activeEffort === undefined && <Check size={14} />}
+                </button>
+                {effortLevels.map((level) => {
+                  const selected = activeEffort === level
+                  return (
+                    <button
+                      key={level}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={selected}
+                      className={`model-effort-option ${selected ? 'is-active' : ''}`}
+                      title={`推理等级：${effortDisplayName(level)}（${level}）`}
+                      data-effort-level={level}
+                      onClick={() => {
+                        setOpen(false)
+                        void onEffortChange?.(level)
+                      }}
+                    >
+                      <span className="model-effort-label">{effortDisplayName(level)}</span>
+                      <span className="model-effort-raw">{level}</span>
+                      {selected && <Check size={14} />}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

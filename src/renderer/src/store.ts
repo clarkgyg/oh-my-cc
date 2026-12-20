@@ -39,6 +39,7 @@ interface AppState {
   interrupt: () => Promise<void>
   setMode: (mode: UiPermissionMode) => Promise<void>
   setModel: (model: string) => Promise<void>
+  setEffort: (effort: string | null) => Promise<void>
   respondPermission: (requestId: string, decision: PermissionDecision) => Promise<void>
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>
   renameSession: (id: string, title: string) => Promise<void>
@@ -267,6 +268,30 @@ export const useAppStore = create<AppState>()((set, get) => ({
               ...detail,
               info: { ...detail.info, requestedModel: model },
               summary: { ...detail.summary, requestedModel: model },
+            },
+          },
+        }
+      })
+    } catch (error) {
+      get().toast(normalizeError(error), 'error')
+    }
+  },
+
+  async setEffort(effort) {
+    const id = get().selectedId
+    if (!id) return
+    try {
+      await window.ohMyCc.setEffort(id, effort)
+      set((state) => {
+        const detail = state.details[id]
+        if (!detail) return state
+        return {
+          details: {
+            ...state.details,
+            [id]: {
+              ...detail,
+              info: { ...detail.info, requestedEffort: effort ?? undefined },
+              summary: { ...detail.summary, requestedEffort: effort ?? undefined },
             },
           },
         }

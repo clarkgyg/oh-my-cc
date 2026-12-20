@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import {
   query,
   type CanUseTool,
+  type EffortLevel,
   type Options,
   type PermissionResult,
   type PermissionUpdate,
@@ -35,6 +36,8 @@ export interface SessionRuntimeDeps {
   claudeExe: string
   initialMode: SdkPermissionMode
   model?: string
+  /** Reasoning effort level from local Claude Code's supportedEffortLevels. */
+  effort?: string
   /** true when a Claude Code transcript already exists for this id. */
   resume: boolean
   handlers: {
@@ -236,6 +239,7 @@ export class SessionRuntime {
     this.info = {
       model: deps.model,
       requestedModel: deps.model,
+      ...(deps.effort ? { requestedEffort: deps.effort } : {}),
       permissionMode: deps.initialMode,
       backgroundTasks: [],
     }
@@ -318,6 +322,7 @@ export class SessionRuntime {
         if (process.env.OH_MY_CC_DEBUG) console.error('[claude stderr]', trimmed)
       },
       ...(this.deps.model ? { model: this.deps.model } : {}),
+      ...(this.deps.effort ? { effort: this.deps.effort as EffortLevel } : {}),
       ...(this.deps.resume ? { resume: this.sessionId } : { sessionId: this.sessionId }),
     }
 
@@ -460,8 +465,60 @@ export class SessionRuntime {
     }
     await this.queryInstance.setModel(model)
     this.info = { ...this.info, requestedModel: model }
+    // Claude Code may reset the effort to the new model's default on a model
+    // switch. Re-apply the user's explicit choice so the selection stays in
+    // force for the next turn.
+    if (this.info.requestedEffort) {
+      try {
+        await this.queryInstance.applyFlagSettings({
+          effortLevel: this.info.requestedEffort as EffortLevel,
+        })
+      } catch {
+        // The CLI clamps unsupported levels on its own; a rejected re-apply
+        // must not undo the model switch.
+      }
+    }
+    await this.refreshEffort()
     this.refreshAutoSupport()
     this.deps.handlers.onInfo(this.info)
+  }
+
+  async setEffort(effort: string | null): Promise<void> {
+    const next = effort?.trim() || undefined
+    if (this.queryInstance) {
+      await this.queryInstance.applyFlagSettings({
+        effortLevel: next ? (next as EffortLevel) : null,
+      })
+    }
+    this.info = { ...this.info, requestedEffort: next }
+    this.deps.handlers.onInfo(this.info)
+    await this.refreshEffort()
+  }
+
+  /**
+   * Read the effort Claude Code actually applies after its own model defaults
+   * and clamping. `getSettings` exists on the SDK Query at runtime but is not
+   * declared in the 0.3.x type surface, so it is read through a narrow cast.
+   */
+  private async refreshEffort(): Promise<void> {
+    const active = this.queryInstance
+    if (!active) return
+    try {
+      const settings = await (
+        active as unknown as {
+          getSettings?: () => Promise<{ applied?: { effort?: string | null } }>
+        }
+      ).getSettings?.()
+      if (this.disposed) return
+      const raw = settings?.applied?.effort
+      const next = typeof raw === 'string' && raw ? raw : undefined
+      if (this.info.effort === next) return
+      this.info = { ...this.info, effort: next }
+      this.deps.handlers.onInfo(this.info)
+    } catch {
+      // Older CLIs may not answer get_settings; the requested level still
+      // applies to this session through Options.effort / applyFlagSettings.
+    }
   }
 
   private refreshAutoSupport(): void {
@@ -590,6 +647,7 @@ export class SessionRuntime {
     }
     this.info = next
     this.deps.handlers.onInfo(this.info)
+    void this.refreshEffort()
     void this.refreshContextUsage().catch(() => {
       // Context usage is best effort and may be unavailable on older CLIs.
     })
@@ -607,6 +665,10 @@ export class SessionRuntime {
             description: model.description,
             resolvedModel: model.resolvedModel,
             supportsAutoMode: model.supportsAutoMode,
+            supportsEffort: model.supportsEffort,
+            ...(Array.isArray(model.supportedEffortLevels)
+              ? { supportedEffortLevels: [...model.supportedEffortLevels] }
+              : {}),
           }))
           this.info = { ...this.info, models: mapped }
           const current =

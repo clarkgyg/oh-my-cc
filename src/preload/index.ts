@@ -43,6 +43,8 @@ const api: OhMyCcApi = {
   setPermissionMode: (id: string, mode: UiPermissionMode) =>
     ipcRenderer.invoke(IPC.setPermissionMode, id, mode) as Promise<SdkPermissionMode>,
   setModel: (id: string, model: string) => ipcRenderer.invoke(IPC.setModel, id, model) as Promise<void>,
+  setEffort: (id: string, effort: string | null) =>
+    ipcRenderer.invoke(IPC.setEffort, id, effort) as Promise<void>,
   getModelCatalog: (cwd?: string) => ipcRenderer.invoke(IPC.getModelCatalog, cwd) as Promise<ModelOption[]>,
   listWorkspaceFiles: (cwd: string) => ipcRenderer.invoke(IPC.listWorkspaceFiles, cwd) as Promise<string[]>,
   listSlashCommands: (cwd?: string) => ipcRenderer.invoke(IPC.listSlashCommands, cwd) as Promise<SlashCommandOption[]>,

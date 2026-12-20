@@ -27,6 +27,7 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
   const interrupt = useAppStore((state) => state.interrupt)
   const setMode = useAppStore((state) => state.setMode)
   const setModel = useAppStore((state) => state.setModel)
+  const setEffort = useAppStore((state) => state.setEffort)
   const toast = useAppStore((state) => state.toast)
 
   const [text, setText] = useState('')
@@ -211,8 +212,11 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
                     models={catalog}
                     value={info.requestedModel ?? summary.requestedModel}
                     actualModel={info.model ?? summary.model}
+                    effort={info.requestedEffort ?? summary.requestedEffort}
+                    appliedEffort={info.effort}
                     loading={modelsLoading}
                     onChange={(model) => void setModel(model)}
+                    onEffortChange={(effort) => void setEffort(effort)}
                   />
                 </>
               }

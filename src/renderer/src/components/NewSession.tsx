@@ -23,6 +23,7 @@ export function NewSession() {
   const [cwd, setCwd] = useState(settings.lastFolder ?? settings.workspaces[0] ?? '')
   const [mode, setMode] = useState<UiPermissionMode>('default')
   const [model, setModel] = useState<string | undefined>(undefined)
+  const [effort, setEffort] = useState<string | undefined>(undefined)
   const [models, setModels] = useState<ModelOption[]>([])
   const [modelsLoading, setModelsLoading] = useState(false)
   const [text, setText] = useState('')
@@ -48,6 +49,7 @@ export function NewSession() {
   useEffect(() => {
     let alive = true
     setModel(undefined)
+    setEffort(undefined)
     setModels([])
     if (!cwd) {
       setModelsLoading(false)
@@ -105,6 +107,7 @@ export function NewSession() {
       cwd,
       permissionMode: mode,
       model,
+      ...(effort ? { effort } : {}),
       text: text.trim(),
       attachments: attachments.map(toAttachmentPayload),
       ...(worktree ? { worktree } : {}),
@@ -167,9 +170,11 @@ export function NewSession() {
               <ModelMenu
                 models={models}
                 value={model}
+                effort={effort}
                 loading={modelsLoading}
                 disabled={!cwd}
                 onChange={(next) => setModel(next)}
+                onEffortChange={(next) => setEffort(next ?? undefined)}
               />
             </>
           }

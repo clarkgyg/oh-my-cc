@@ -360,6 +360,7 @@ export class SessionManager {
           { value: hints.requestedModel, at: hints.requestedModelAt },
           { value: meta?.requestedModel, at: meta?.requestedModelAt },
         ),
+      requestedEffort: live?.requestedEffort ?? meta?.requestedEffort,
       permissionMode:
         live?.permissionMode ??
         resolveMetadatum(
@@ -437,6 +438,7 @@ export class SessionManager {
       ...state.info,
       model: state.info.model ?? summary?.model,
       requestedModel: state.info.requestedModel ?? summary?.requestedModel,
+      requestedEffort: state.info.requestedEffort ?? summary?.requestedEffort,
       permissionMode: state.info.permissionMode ?? summary?.permissionMode,
     }
     return state
@@ -623,6 +625,7 @@ export class SessionManager {
       claudeExe,
       initialMode: state.info.permissionMode ?? summary.permissionMode ?? 'default',
       model: state.info.requestedModel ?? summary.requestedModel ?? state.info.model ?? summary.model,
+      effort: state.info.requestedEffort ?? summary.requestedEffort,
       resume: meta.started === true || Boolean(this.sdkInfos.get(id)),
       handlers: {
         onEvent: (event) => this.handleRuntimeEvent(id, event),
@@ -749,6 +752,7 @@ export class SessionManager {
     }
     const now = Date.now()
     const requestedModel = input.model?.trim() || undefined
+    const requestedEffort = input.effort?.trim() || undefined
     const meta: StoredSessionMeta = {
       id,
       cwd,
@@ -756,6 +760,7 @@ export class SessionManager {
       updatedAt: now,
       requestedModel,
       requestedModelAt: requestedModel ? now : undefined,
+      requestedEffort,
       permissionMode: input.permissionMode as SdkPermissionMode,
       permissionModeAt: now,
       title: makeTitle(text),
@@ -773,13 +778,18 @@ export class SessionManager {
       status: 'idle',
       model: meta.model,
       requestedModel: meta.requestedModel,
+      requestedEffort: meta.requestedEffort,
       permissionMode: meta.permissionMode,
       archived: false,
       resumable: false,
     }
     this.summaries.set(id, summary)
     const state = emptyState()
-    state.info = { requestedModel: meta.requestedModel, permissionMode: meta.permissionMode }
+    state.info = {
+      requestedModel: meta.requestedModel,
+      requestedEffort: meta.requestedEffort,
+      permissionMode: meta.permissionMode,
+    }
     this.states.set(id, state)
     this.emitSummary(id)
     this.deps.broadcast({ type: 'sessions', sessions: this.listSessions() })
@@ -875,6 +885,22 @@ export class SessionManager {
     this.saveMeta()
     const summary = this.summaries.get(id)
     if (summary) summary.requestedModel = model
+    this.emitSummary(id)
+  }
+
+  async setEffort(id: string, effort: string | null): Promise<void> {
+    await this.ensureState(id)
+    const next = effort?.trim() || undefined
+    const runtime = this.runtimes.get(id)
+    if (runtime) await runtime.setEffort(next ?? null)
+    const state = this.states.get(id)
+    if (state) state.info = { ...state.info, requestedEffort: next }
+    const meta = this.ensureMeta(id)
+    if (next) meta.requestedEffort = next
+    else delete meta.requestedEffort
+    this.saveMeta()
+    const summary = this.summaries.get(id)
+    if (summary) summary.requestedEffort = next
     this.emitSummary(id)
   }
 
@@ -1009,6 +1035,10 @@ export class SessionManager {
         description: model.description,
         resolvedModel: model.resolvedModel,
         supportsAutoMode: model.supportsAutoMode,
+        supportsEffort: model.supportsEffort,
+        ...(Array.isArray(model.supportedEffortLevels)
+          ? { supportedEffortLevels: [...model.supportedEffortLevels] }
+          : {}),
       }))
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
