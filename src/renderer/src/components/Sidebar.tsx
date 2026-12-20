@@ -183,6 +183,8 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
         )}
       </div>
 
+      <h2 className="workspace-heading">工作区</h2>
+
       <div className="session-scroll">
         {groups.length === 0 && (
           <div className="sidebar-empty">

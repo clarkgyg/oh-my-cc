@@ -322,6 +322,17 @@ summary:focus-visible {
   background: rgba(255, 255, 255, 0.06);
 }
 
+.workspace-heading {
+  margin: 8px 0 2px;
+  padding: 0 8px;
+  color: var(--text-3);
+  font-size: 11.5px;
+  font-weight: 550;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  user-select: none;
+}
+
 .session-scroll {
   flex: 1;
   min-height: 0;
