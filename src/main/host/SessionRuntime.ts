@@ -23,6 +23,7 @@ import type {
   SessionStatus,
   StreamingDraft,
   ThinkingEvent,
+  TokenUsageInfo,
   ToolEvent,
   UserEvent,
 } from '../../shared/types'
@@ -140,6 +141,63 @@ function contextUsageFrom(raw: unknown): ContextUsageInfo | null {
     toolsTokens,
     messageTokens,
     ...(typeof value.model === 'string' ? { model: value.model } : {}),
+    updatedAt: Date.now(),
+  }
+}
+
+function nonNegativeNumber(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
+}
+
+function tokenUsageFromModelUsage(value: unknown): TokenUsageInfo | null {
+  if (!value || typeof value !== 'object') return null
+  const entries = Object.values(value as Record<string, unknown>)
+  if (entries.length === 0) return null
+  let uncached = 0
+  let cacheRead = 0
+  let cacheWrite = 0
+  let output = 0
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue
+    const model = entry as Record<string, unknown>
+    uncached += nonNegativeNumber(model.inputTokens ?? model.input_tokens)
+    cacheRead += nonNegativeNumber(model.cacheReadInputTokens ?? model.cache_read_input_tokens)
+    cacheWrite += nonNegativeNumber(
+      model.cacheCreationInputTokens ?? model.cache_creation_input_tokens,
+    )
+    output += nonNegativeNumber(model.outputTokens ?? model.output_tokens)
+  }
+  const info: TokenUsageInfo = {
+    uncachedInputTokens: Math.round(uncached),
+    cacheReadTokens: Math.round(cacheRead),
+    cacheWriteTokens: Math.round(cacheWrite),
+    outputTokens: Math.round(output),
+    totalTokens: Math.round(uncached + cacheRead + cacheWrite + output),
+    updatedAt: Date.now(),
+  }
+  return info
+}
+
+function tokenUsageFromResult(msg: Record<string, any>): TokenUsageInfo | null {
+  const fromModels = tokenUsageFromModelUsage(msg.modelUsage ?? msg.model_usage)
+  if (fromModels) return fromModels
+  if (!msg.usage || typeof msg.usage !== 'object') return null
+  const usage = msg.usage as Record<string, unknown>
+  const uncached = nonNegativeNumber(usage.input_tokens ?? usage.inputTokens)
+  const cacheRead = nonNegativeNumber(
+    usage.cache_read_input_tokens ?? usage.cacheReadInputTokens,
+  )
+  const cacheWrite = nonNegativeNumber(
+    usage.cache_creation_input_tokens ?? usage.cacheCreationInputTokens,
+  )
+  const output = nonNegativeNumber(usage.output_tokens ?? usage.outputTokens)
+  if (uncached + cacheRead + cacheWrite + output === 0) return null
+  return {
+    uncachedInputTokens: Math.round(uncached),
+    cacheReadTokens: Math.round(cacheRead),
+    cacheWriteTokens: Math.round(cacheWrite),
+    outputTokens: Math.round(output),
+    totalTokens: Math.round(uncached + cacheRead + cacheWrite + output),
     updatedAt: Date.now(),
   }
 }
@@ -359,6 +417,24 @@ export class SessionRuntime {
     const usage = contextUsageFrom(raw)
     if (!usage) return null
     this.info = { ...this.info, contextUsage: usage }
+    this.deps.handlers.onInfo(this.info)
+    return usage
+  }
+
+  async refreshTokenUsage(): Promise<TokenUsageInfo | null> {
+    const active = this.queryInstance
+    if (!active) return null
+    const raw = await active.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({
+      skipBehaviors: true,
+    })
+    if (this.disposed) return null
+    const session =
+      raw && typeof raw === 'object'
+        ? (raw as { session?: { model_usage?: unknown } }).session
+        : undefined
+    const usage = tokenUsageFromModelUsage(session?.model_usage)
+    if (!usage) return null
+    this.info = { ...this.info, tokenUsage: usage }
     this.deps.handlers.onInfo(this.info)
     return usage
   }
@@ -865,6 +941,11 @@ export class SessionRuntime {
     this.deps.handlers.onEvent(event)
     this.deps.handlers.onStatus('idle')
     this.deps.handlers.onResult({ isError })
+    const tokenUsage = tokenUsageFromResult(msg)
+    if (tokenUsage) {
+      this.info = { ...this.info, tokenUsage }
+      this.deps.handlers.onInfo(this.info)
+    }
     void this.refreshContextUsage().catch(() => {
       // Context usage is best effort and may be unavailable on older CLIs.
     })

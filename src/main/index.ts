@@ -196,6 +196,11 @@ function registerIpc(): void {
     return manager.getContextUsage(id)
   })
 
+  ipcMain.handle(IPC.getTokenUsage, async (_event, id: string) => {
+    if (!manager) throw new Error('Host 尚未初始化。')
+    return manager.getTokenUsage(id)
+  })
+
   ipcMain.handle(IPC.setPermissionMode, async (_event, id: string, mode: UiPermissionMode) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     return manager.setPermissionMode(id, mode)

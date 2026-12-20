@@ -11,6 +11,7 @@ export const IPC = {
   interrupt: 'session:interrupt',
   stopBackgroundTask: 'session:stopBackgroundTask',
   getContextUsage: 'session:getContextUsage',
+  getTokenUsage: 'session:getTokenUsage',
   setPermissionMode: 'session:setMode',
   setModel: 'session:setModel',
   getModelCatalog: 'models:list',

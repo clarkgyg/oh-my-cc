@@ -14,6 +14,7 @@ import type {
   SessionDetail,
   SessionSummary,
   SlashCommandOption,
+  TokenUsageInfo,
   UiPermissionMode,
 } from '../shared/types'
 
@@ -37,6 +38,8 @@ const api: OhMyCcApi = {
     ipcRenderer.invoke(IPC.stopBackgroundTask, id, taskId) as Promise<void>,
   getContextUsage: (id: string) =>
     ipcRenderer.invoke(IPC.getContextUsage, id) as Promise<ContextUsageInfo | null>,
+  getTokenUsage: (id: string) =>
+    ipcRenderer.invoke(IPC.getTokenUsage, id) as Promise<TokenUsageInfo | null>,
   setPermissionMode: (id: string, mode: UiPermissionMode) =>
     ipcRenderer.invoke(IPC.setPermissionMode, id, mode) as Promise<SdkPermissionMode>,
   setModel: (id: string, model: string) => ipcRenderer.invoke(IPC.setModel, id, model) as Promise<void>,

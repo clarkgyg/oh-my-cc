@@ -19,6 +19,7 @@ import { ModeMenu, nextEnabledMode } from './ModeMenu'
 import { ModelMenu } from './ModelMenu'
 import { Timeline } from './Timeline'
 import { SessionPanel } from './SessionPanel'
+import { TokenUsageMeter } from './TokenUsageMeter'
 
 export function SessionView({ detail }: { detail: SessionDetail }) {
   const settings = useAppStore((state) => state.settings)
@@ -216,7 +217,10 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
                 </>
               }
               contextUsageSlot={
-                <ContextUsageMeter sessionId={detail.summary.id} usage={info.contextUsage} />
+                <>
+                  <TokenUsageMeter sessionId={detail.summary.id} usage={info.tokenUsage} />
+                  <ContextUsageMeter sessionId={detail.summary.id} usage={info.contextUsage} />
+                </>
               }
             />
           </div>

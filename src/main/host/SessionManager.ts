@@ -34,6 +34,7 @@ import type {
   SlashCommandOption,
   StreamingDraft,
   ThinkingEvent,
+  TokenUsageInfo,
   ToolEvent,
   UiEvent,
   UiPermissionMode,
@@ -112,6 +113,50 @@ function blockText(content: unknown): string {
     }
   }
   return parts.join('\n')
+}
+
+function nonNegativeNumber(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
+}
+
+/**
+ * Token usage for sessions that predate our live result capture. The SDK's
+ * getUsage only knows calls made by its current process, so fall back to the
+ * durable transcript. An assistant response may appear as several transcript
+ * rows (text + tool_use), each repeating the same usage; dedupe by message id.
+ */
+function tokenUsageFromTranscript(messages: SessionMessage[]): TokenUsageInfo | null {
+  const seen = new Set<string>()
+  let uncached = 0
+  let cacheRead = 0
+  let cacheWrite = 0
+  let output = 0
+  for (const message of messages) {
+    if (message.type !== 'assistant') continue
+    const payload = message.message as Record<string, any> | null | undefined
+    const usage = payload?.usage as Record<string, unknown> | undefined
+    if (!usage || typeof usage !== 'object') continue
+    const key =
+      typeof payload?.id === 'string' && payload.id
+        ? `id:${payload.id}`
+        : `uuid:${message.uuid}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    uncached += nonNegativeNumber(usage.input_tokens)
+    cacheRead += nonNegativeNumber(usage.cache_read_input_tokens)
+    cacheWrite += nonNegativeNumber(usage.cache_creation_input_tokens)
+    output += nonNegativeNumber(usage.output_tokens)
+  }
+  const total = uncached + cacheRead + cacheWrite + output
+  if (total <= 0) return null
+  return {
+    uncachedInputTokens: Math.round(uncached),
+    cacheReadTokens: Math.round(cacheRead),
+    cacheWriteTokens: Math.round(cacheWrite),
+    outputTokens: Math.round(output),
+    totalTokens: Math.round(total),
+    updatedAt: Date.now(),
+  }
 }
 
 /**
@@ -773,6 +818,29 @@ export class SessionManager {
     await this.ensureState(id)
     const runtime = this.ensureRuntime(id)
     return runtime.refreshContextUsage()
+  }
+
+  async getTokenUsage(id: string): Promise<TokenUsageInfo | null> {
+    await this.ensureState(id)
+    const state = this.states.get(id)
+    const existing = state?.info.tokenUsage
+    if (existing && existing.totalTokens > 0) return existing
+    const summary = this.summaries.get(id)
+    try {
+      const messages = await getSessionMessages(id, { dir: summary?.cwd })
+      const fromHistory = tokenUsageFromTranscript(messages)
+      if (fromHistory) {
+        if (state) {
+          state.info = { ...state.info, tokenUsage: fromHistory }
+          this.deps.broadcast({ type: 'session:info', sessionId: id, info: { ...state.info } })
+        }
+        return fromHistory
+      }
+    } catch {
+      // Fall through to the live runtime's usage response.
+    }
+    const runtime = this.ensureRuntime(id)
+    return runtime.refreshTokenUsage()
   }
 
   async setPermissionMode(id: string, mode: UiPermissionMode): Promise<SdkPermissionMode> {

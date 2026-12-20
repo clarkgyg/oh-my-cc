@@ -93,6 +93,19 @@ export interface SessionRuntimeInfo {
   backgroundTasks?: BackgroundTaskInfo[]
   /** Latest context-window reading, refreshed after turns and on demand. */
   contextUsage?: ContextUsageInfo
+  /** Latest cumulative token usage for the current session. */
+  tokenUsage?: TokenUsageInfo
+}
+
+export interface TokenUsageInfo {
+  /** Prompt-side tokens that were not served from cache. */
+  uncachedInputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+  outputTokens: number
+  /** Sum of the four disjoint buckets. */
+  totalTokens: number
+  updatedAt: number
 }
 
 export interface ContextUsageInfo {
@@ -275,6 +288,7 @@ export interface OhMyCcApi {
   interrupt(id: string): Promise<void>
   stopBackgroundTask(id: string, taskId: string): Promise<void>
   getContextUsage(id: string): Promise<ContextUsageInfo | null>
+  getTokenUsage(id: string): Promise<TokenUsageInfo | null>
   setPermissionMode(id: string, mode: UiPermissionMode): Promise<SdkPermissionMode>
   setModel(id: string, model: string): Promise<void>
   getModelCatalog(cwd?: string): Promise<ModelOption[]>
