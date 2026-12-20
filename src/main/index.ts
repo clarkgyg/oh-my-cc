@@ -200,6 +200,16 @@ function registerIpc(): void {
     return manager.getModelCatalog(cwd)
   })
 
+  ipcMain.handle(IPC.listWorkspaceFiles, async (_event, cwd: string) => {
+    if (!manager) throw new Error('Host 尚未初始化。')
+    return manager.listWorkspaceFiles(cwd)
+  })
+
+  ipcMain.handle(IPC.listSlashCommands, async (_event, cwd?: string) => {
+    if (!manager) throw new Error('Host 尚未初始化。')
+    return manager.getSlashCommandCatalog(cwd)
+  })
+
   ipcMain.handle(
     IPC.respondPermission,
     async (_event, id: string, requestId: string, decision: PermissionDecision, message?: string) => {

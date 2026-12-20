@@ -22,6 +22,16 @@ export interface ModelOption {
   supportsAutoMode?: boolean
 }
 
+/** One slash command reported by the local Claude Code CLI for a workspace. */
+export interface SlashCommandOption {
+  /** Name without the leading slash. */
+  name: string
+  description: string
+  argumentHint?: string
+  aliases?: string[]
+  builtin?: boolean
+}
+
 export interface SessionSummary {
   id: string
   title: string
@@ -209,6 +219,8 @@ export interface OhMyCcApi {
   setPermissionMode(id: string, mode: UiPermissionMode): Promise<SdkPermissionMode>
   setModel(id: string, model: string): Promise<void>
   getModelCatalog(cwd?: string): Promise<ModelOption[]>
+  listWorkspaceFiles(cwd: string): Promise<string[]>
+  listSlashCommands(cwd?: string): Promise<SlashCommandOption[]>
   respondPermission(
     id: string,
     requestId: string,

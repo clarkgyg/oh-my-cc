@@ -12,6 +12,8 @@ export const IPC = {
   setPermissionMode: 'session:setMode',
   setModel: 'session:setModel',
   getModelCatalog: 'models:list',
+  listWorkspaceFiles: 'files:list',
+  listSlashCommands: 'commands:list',
   respondPermission: 'session:respondPermission',
   renameSession: 'session:rename',
   setArchived: 'session:setArchived',

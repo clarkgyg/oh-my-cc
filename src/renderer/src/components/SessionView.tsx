@@ -149,6 +149,7 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
               onStop={interrupt}
               running={running}
               sending={sending}
+              workspace={summary.cwd}
               placeholder={running ? '运行中，可以继续输入纠正指令…' : '继续对话…'}
               attachments={attachments}
               onAddAttachments={addFiles}

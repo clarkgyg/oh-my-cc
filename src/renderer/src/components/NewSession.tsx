@@ -127,6 +127,7 @@ export function NewSession() {
           onChange={setText}
           onSend={send}
           sending={sending}
+          workspace={cwd || undefined}
           autoFocus
           large
           placeholder="描述你想完成的任务…"

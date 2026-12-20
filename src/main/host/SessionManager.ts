@@ -30,6 +30,7 @@ import type {
   SessionRuntimeInfo,
   SessionStatus,
   SessionSummary,
+  SlashCommandOption,
   StreamingDraft,
   ThinkingEvent,
   ToolEvent,
@@ -44,6 +45,7 @@ import { isLocalSelectionSuperseded, resolveMetadatum } from './sessionMetadata'
 import { SessionRuntime } from './SessionRuntime'
 import { AppStore, type StoredSessionMeta } from './store'
 import { TranscriptHintsReader, type TranscriptHints } from './transcriptHints'
+import { listWorkspaceFiles as scanWorkspaceFiles } from './workspaceFiles'
 
 interface SessionState {
   events: UiEvent[]
@@ -126,6 +128,8 @@ export class SessionManager {
   private readonly hints: TranscriptHintsReader
   private readonly modelCatalogCache = new Map<string, { checkedAt: number; models: ModelOption[] }>()
   private readonly modelCatalogPending = new Map<string, Promise<ModelOption[]>>()
+  private readonly commandCatalogCache = new Map<string, { checkedAt: number; commands: SlashCommandOption[] }>()
+  private readonly commandCatalogPending = new Map<string, Promise<SlashCommandOption[]>>()
 
   constructor(deps: SessionManagerDeps) {
     this.deps = deps
@@ -809,6 +813,82 @@ export class SessionManager {
       })
     this.modelCatalogPending.set(key, promise)
     return promise
+  }
+
+  /** Workspace files for the composer's `@` picker (Git-aware when possible). */
+  listWorkspaceFiles(cwd: string): string[] {
+    return scanWorkspaceFiles(cwd)
+  }
+
+  /**
+   * Returns the slash commands reported by the local Claude Code CLI for a
+   * working directory. A short-lived SDK query reads supportedCommands() only;
+   * no user message is sent and no conversation is created.
+   */
+  async getSlashCommandCatalog(cwd?: string): Promise<SlashCommandOption[]> {
+    const claudeExe = this.deps.getClaudeExe()
+    if (!claudeExe) throw new Error('没有找到原生 Claude Code 可执行文件（claude.exe）。')
+    let target = cwd?.trim() || os.homedir()
+    try {
+      if (!fs.statSync(target).isDirectory()) target = os.homedir()
+    } catch {
+      target = os.homedir()
+    }
+    const key = target.toLowerCase()
+    const cached = this.commandCatalogCache.get(key)
+    if (cached && Date.now() - cached.checkedAt < 60_000) return cached.commands
+    const pending = this.commandCatalogPending.get(key)
+    if (pending) return pending
+    const promise = this.loadSlashCommandCatalog(target, claudeExe)
+      .then((commands) => {
+        this.commandCatalogCache.set(key, { checkedAt: Date.now(), commands })
+        return commands
+      })
+      .finally(() => {
+        this.commandCatalogPending.delete(key)
+      })
+    this.commandCatalogPending.set(key, promise)
+    return promise
+  }
+
+  private async loadSlashCommandCatalog(cwd: string, claudeExe: string): Promise<SlashCommandOption[]> {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 20_000)
+    let catalogQuery: ReturnType<typeof query> | null = null
+    try {
+      catalogQuery = query({
+        prompt: idlePrompt(),
+        options: {
+          cwd,
+          pathToClaudeCodeExecutable: claudeExe,
+          settingSources: ['user', 'project', 'local'],
+          permissionMode: 'default',
+          abortController: controller,
+          stderr: () => undefined,
+        },
+      })
+      const commands = await catalogQuery.supportedCommands()
+      return commands
+        .filter((command) => typeof command.name === 'string' && command.name.length > 0 && !command.name.startsWith('__'))
+        .map((command) => ({
+          name: command.name,
+          description: typeof command.description === 'string' ? command.description : '',
+          ...(command.argumentHint ? { argumentHint: command.argumentHint } : {}),
+          ...(Array.isArray(command.aliases) && command.aliases.length > 0 ? { aliases: command.aliases } : {}),
+          ...(command.builtin === true ? { builtin: true } : {}),
+        }))
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (controller.signal.aborted) throw new Error('读取本机 Claude Code 命令列表超时，请稍后重试。')
+      throw new Error(`读取本机 Claude Code 命令列表失败：${message}`)
+    } finally {
+      clearTimeout(timer)
+      try {
+        catalogQuery?.close?.()
+      } catch {
+        // The short-lived catalog process is going away.
+      }
+    }
   }
 
   private async loadModelCatalog(cwd: string, claudeExe: string): Promise<ModelOption[]> {

@@ -11,6 +11,7 @@ import type {
   SdkPermissionMode,
   SessionDetail,
   SessionSummary,
+  SlashCommandOption,
   UiPermissionMode,
 } from '../shared/types'
 
@@ -34,6 +35,8 @@ const api: OhMyCcApi = {
     ipcRenderer.invoke(IPC.setPermissionMode, id, mode) as Promise<SdkPermissionMode>,
   setModel: (id: string, model: string) => ipcRenderer.invoke(IPC.setModel, id, model) as Promise<void>,
   getModelCatalog: (cwd?: string) => ipcRenderer.invoke(IPC.getModelCatalog, cwd) as Promise<ModelOption[]>,
+  listWorkspaceFiles: (cwd: string) => ipcRenderer.invoke(IPC.listWorkspaceFiles, cwd) as Promise<string[]>,
+  listSlashCommands: (cwd?: string) => ipcRenderer.invoke(IPC.listSlashCommands, cwd) as Promise<SlashCommandOption[]>,
   respondPermission: (id: string, requestId: string, decision: PermissionDecision, message?: string) =>
     ipcRenderer.invoke(IPC.respondPermission, id, requestId, decision, message) as Promise<void>,
   renameSession: (id: string, title: string) => ipcRenderer.invoke(IPC.renameSession, id, title) as Promise<void>,

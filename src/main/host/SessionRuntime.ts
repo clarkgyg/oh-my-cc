@@ -390,6 +390,7 @@ export class SessionRuntime {
     switch (msg.type) {
       case 'system':
         if (msg.subtype === 'init') this.handleInit(msg)
+        else if (msg.subtype === 'local_command_output') this.handleLocalCommandOutput(msg)
         return
       case 'stream_event':
         this.handleStreamEvent(msg)
@@ -454,6 +455,18 @@ export class SessionRuntime {
           // Older CLIs or custom providers may not expose a model list.
         })
     }
+  }
+
+  private handleLocalCommandOutput(msg: Record<string, any>): void {
+    const text = typeof msg.content === 'string' ? msg.content : ''
+    if (!text.trim()) return
+    const event: AssistantEvent = {
+      id: `local-command:${typeof msg.uuid === 'string' ? msg.uuid : randomUUID()}`,
+      kind: 'assistant',
+      text,
+      timestamp: Date.now(),
+    }
+    this.deps.handlers.onEvent(event)
   }
 
   private ensureDraft(): StreamingDraft {
