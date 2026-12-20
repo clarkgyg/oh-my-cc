@@ -255,9 +255,9 @@ function registerIpc(): void {
     return manager.getDefaultEffort(cwd)
   })
 
-  ipcMain.handle(IPC.listWorkspaceFiles, async (_event, cwd: string) => {
+  ipcMain.handle(IPC.listFileReferences, async (_event, cwd: string, query: string) => {
     if (!manager) throw new Error('Host 尚未初始化。')
-    return manager.listWorkspaceFiles(cwd)
+    return manager.listFileReferences(cwd, query)
   })
 
   ipcMain.handle(IPC.listSlashCommands, async (_event, cwd?: string) => {

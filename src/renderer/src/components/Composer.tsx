@@ -6,8 +6,8 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react'
-import { ArrowUp, FileText, Paperclip, Square } from 'lucide-react'
-import type { SlashCommandOption } from '@shared/types'
+import { ArrowUp, FileText, Folder, Paperclip, Square } from 'lucide-react'
+import type { FileReferenceCandidate, SlashCommandOption } from '@shared/types'
 import { normalizeError } from '../lib/format'
 import type { PendingAttachment } from '../lib/attachments'
 import { PendingAttachmentTray } from './Attachments'
@@ -39,13 +39,18 @@ interface AssistTrigger {
   query: string
   start: number
   end: number
+  /** The user typed `@"...` (or accepted a path with spaces) and the quote is open. */
+  quoted: boolean
 }
 
-type AssistItem = { type: 'file'; path: string } | { type: 'command'; command: SlashCommandOption }
+type AssistItem =
+  | { type: 'file'; path: string; kind: FileReferenceCandidate['kind'] }
+  | { type: 'command'; command: SlashCommandOption }
 
-interface FileCache {
+interface FileResult {
   cwd: string
-  files: string[]
+  query: string
+  candidates: FileReferenceCandidate[]
   error?: string
 }
 
@@ -63,36 +68,31 @@ interface CommandCache {
 function detectTrigger(value: string, caret: number): AssistTrigger | null {
   const safeCaret = Math.max(0, Math.min(caret, value.length))
   const before = value.slice(0, safeCaret)
+  // DSH-style quoted mention: @"path with spaces[/more". Only a quote that
+  // is still open at the caret activates completion.
+  const quoted = /(?:^|[^\w@])@("[^"]*)$/.exec(before)
+  if (quoted) {
+    const raw = quoted[1]
+    const query = raw.slice(1)
+    let end = safeCaret
+    const close = value.indexOf('"', safeCaret)
+    if (close >= 0) {
+      const lineEnd = value.indexOf('\n', safeCaret)
+      if (lineEnd < 0 || close < lineEnd) end = close + 1
+    }
+    return { type: 'mention', query, start: safeCaret - raw.length - 1, end, quoted: true }
+  }
   let tokenEnd = safeCaret
   while (tokenEnd < value.length && !/\s/.test(value[tokenEnd])) tokenEnd += 1
   if (before.startsWith('/') && !/\s/.test(before)) {
-    return { type: 'command', query: before.slice(1), start: 0, end: tokenEnd }
+    return { type: 'command', query: before.slice(1), start: 0, end: tokenEnd, quoted: false }
   }
   const mention = /(?:^|[^\w@])@([^\s@]*)$/.exec(before)
   if (mention) {
     const query = mention[1]
-    return { type: 'mention', query, start: safeCaret - query.length - 1, end: tokenEnd }
+    return { type: 'mention', query, start: safeCaret - query.length - 1, end: tokenEnd, quoted: false }
   }
   return null
-}
-
-function rankFiles(files: string[], query: string): string[] {
-  const q = query.trim().toLowerCase().replace(/\\/g, '/')
-  if (!q) return files.slice(0, 40)
-  const tokens = q.split('/').filter(Boolean)
-  const scored: Array<{ file: string; score: number }> = []
-  for (const file of files) {
-    const lower = file.toLowerCase()
-    if (!tokens.every((token) => lower.includes(token))) continue
-    const base = lower.slice(lower.lastIndexOf('/') + 1)
-    let score = 3
-    if (lower.startsWith(q)) score = 0
-    else if (base.startsWith(q)) score = 1
-    else if (base.includes(q)) score = 2
-    scored.push({ file, score })
-  }
-  scored.sort((a, b) => a.score - b.score || a.file.length - b.file.length || a.file.localeCompare(b.file))
-  return scored.slice(0, 40).map((item) => item.file)
 }
 
 function rankCommands(commands: SlashCommandOption[], query: string): SlashCommandOption[] {
@@ -140,7 +140,7 @@ export function Composer({
   const [focused, setFocused] = useState(false)
   const [dismissedKey, setDismissedKey] = useState<string | null>(null)
   const [activeIndex, setActiveIndex] = useState(0)
-  const [fileCache, setFileCache] = useState<FileCache | null>(null)
+  const [fileResult, setFileResult] = useState<FileResult | null>(null)
   const [commandCache, setCommandCache] = useState<CommandCache | null>(null)
   const [fileLoading, setFileLoading] = useState(false)
   const [commandLoading, setCommandLoading] = useState(false)
@@ -149,10 +149,11 @@ export function Composer({
   const commandWorkspaceKey = workspaceKey || '__home__'
   const rawTrigger = focused && !disabled ? detectTrigger(value, caret) : null
   const triggerKey = rawTrigger
-    ? `${rawTrigger.type}:${rawTrigger.start}:${rawTrigger.end}:${rawTrigger.query}`
+    ? `${rawTrigger.type}:${rawTrigger.quoted ? 'q' : 'p'}:${rawTrigger.start}:${rawTrigger.end}:${rawTrigger.query}`
     : null
   const trigger = rawTrigger && triggerKey !== dismissedKey ? rawTrigger : null
   const mentionOpen = trigger?.type === 'mention'
+  const mentionQuery = trigger?.type === 'mention' ? trigger.query : null
   const commandOpen = trigger?.type === 'command'
   const menuOpen = Boolean(trigger)
 
@@ -171,19 +172,22 @@ export function Composer({
     setActiveIndex(0)
   }, [triggerKey])
 
-  // Lazily fetch workspace files only when an @ menu is actually opened.
+  // Query the session cwd for each mention token, like DSH's file-reference
+  // provider: empty/slash queries are live directory listings; bare fragments
+  // search the bounded workspace index.
   useEffect(() => {
-    if (!mentionOpen || !workspaceKey) return
-    if (fileCache?.cwd === workspaceKey) return
+    if (!mentionOpen || !workspaceKey || mentionQuery === null) return
     let cancelled = false
     setFileLoading(true)
     window.ohMyCc
-      .listWorkspaceFiles(workspaceKey)
-      .then((files) => {
-        if (!cancelled) setFileCache({ cwd: workspaceKey, files })
+      .listFileReferences(workspaceKey, mentionQuery)
+      .then((candidates) => {
+        if (!cancelled) setFileResult({ cwd: workspaceKey, query: mentionQuery, candidates })
       })
       .catch((error) => {
-        if (!cancelled) setFileCache({ cwd: workspaceKey, files: [], error: normalizeError(error) })
+        if (!cancelled) {
+          setFileResult({ cwd: workspaceKey, query: mentionQuery, candidates: [], error: normalizeError(error) })
+        }
       })
       .finally(() => {
         if (!cancelled) setFileLoading(false)
@@ -191,7 +195,7 @@ export function Composer({
     return () => {
       cancelled = true
     }
-  }, [mentionOpen, workspaceKey, fileCache?.cwd])
+  }, [mentionOpen, workspaceKey, mentionQuery])
 
   // Lazily fetch the local Claude Code slash-command catalog on first "/".
   useEffect(() => {
@@ -215,21 +219,26 @@ export function Composer({
     }
   }, [commandOpen, workspaceKey, commandWorkspaceKey, commandCache?.cwd])
 
-  const filesForWorkspace = fileCache?.cwd === workspaceKey ? fileCache : null
+  const fileResultsFor =
+    fileResult?.cwd === workspaceKey && fileResult.query === mentionQuery ? fileResult : null
   const commandsForWorkspace = commandCache?.cwd === commandWorkspaceKey ? commandCache : null
 
   const suggestions = useMemo<AssistItem[]>(() => {
     if (!trigger) return []
     if (trigger.type === 'mention') {
-      if (!workspaceKey || !filesForWorkspace || filesForWorkspace.error) return []
-      return rankFiles(filesForWorkspace.files, trigger.query).map((path) => ({ type: 'file' as const, path }))
+      if (!workspaceKey || !fileResultsFor || fileResultsFor.error) return []
+      return fileResultsFor.candidates.map((candidate) => ({
+        type: 'file' as const,
+        path: candidate.path,
+        kind: candidate.kind,
+      }))
     }
     if (!commandsForWorkspace || commandsForWorkspace.error) return []
     return rankCommands(commandsForWorkspace.commands, trigger.query).map((command) => ({
       type: 'command' as const,
       command,
     }))
-  }, [trigger, workspaceKey, filesForWorkspace, commandsForWorkspace])
+  }, [trigger, workspaceKey, fileResultsFor, commandsForWorkspace])
 
   const currentIndex = suggestions.length > 0 ? Math.min(activeIndex, suggestions.length - 1) : 0
 
@@ -248,16 +257,30 @@ export function Composer({
 
   const acceptSuggestion = (item: AssistItem) => {
     if (!trigger) return
-    const token =
-      item.type === 'file'
-        ? /\s/.test(item.path)
-          ? `@"${item.path}"`
-          : `@${item.path}`
-        : `/${item.command.name}`
-    const tail = value.slice(trigger.end).replace(/^\s+/, '')
+    let token: string
+    let keepOpen = false
+    if (item.type === 'file') {
+      const isDirectory = item.kind === 'directory'
+      const target = isDirectory ? `${item.path}/` : item.path
+      const quoted = trigger.quoted || /\s/.test(target)
+      if (isDirectory) {
+        token = quoted ? `@"${target}` : `@${target}`
+        keepOpen = true
+      } else {
+        token = quoted ? `@"${target}"` : `@${target}`
+      }
+    } else {
+      token = `/${item.command.name}`
+    }
     const prefix = value.slice(0, trigger.start)
-    const inserted = `${token} `
-    const next = `${prefix}${inserted}${tail}`
+    const tailRaw = value.slice(trigger.end)
+    const tail = tailRaw.replace(/^\s+/, '')
+    // A directory keeps the mention open so the next listing descends into
+    // it; a file (or slash command) completes the token and adds a space.
+    const inserted = keepOpen ? token : `${token} `
+    const rest = keepOpen && tail ? ` ${tail}` : tail
+    const insertedWithRest = `${inserted}${rest}`
+    const next = `${prefix}${insertedWithRest}`
     const cursor = prefix.length + inserted.length
     onChange(next)
     setCaret(cursor)
@@ -312,9 +335,9 @@ export function Composer({
   let assistMessage = ''
   if (trigger?.type === 'mention') {
     if (!workspaceKey) assistMessage = '请先选择工作区'
-    else if (fileLoading && !filesForWorkspace) assistMessage = '正在读取工作区文件…'
-    else if (filesForWorkspace?.error) assistMessage = filesForWorkspace.error
-    else if (!filesForWorkspace) assistMessage = '正在读取工作区文件…'
+    else if (fileLoading && !fileResultsFor) assistMessage = '正在读取工作区文件…'
+    else if (fileResultsFor?.error) assistMessage = fileResultsFor.error
+    else if (!fileResultsFor) assistMessage = '正在读取工作区文件…'
     else if (suggestions.length === 0) assistMessage = '没有匹配的工作区文件'
   } else if (trigger?.type === 'command') {
     if (commandLoading && !commandsForWorkspace) assistMessage = '正在读取本机命令列表…'
@@ -344,26 +367,32 @@ export function Composer({
             suggestions.map((item, index) => {
               const active = index === currentIndex
               if (item.type === 'file') {
+                const isDirectory = item.kind === 'directory'
                 const slash = item.path.lastIndexOf('/')
                 const directory = slash >= 0 ? item.path.slice(0, slash + 1) : ''
                 const basename = item.path.slice(slash + 1)
                 return (
                   <button
-                    key={`file:${item.path}`}
+                    key={`file:${item.kind}:${item.path}`}
                     type="button"
                     role="option"
                     aria-selected={active}
                     data-assist-index={index}
+                    data-file-kind={item.kind}
                     className={`assist-row ${active ? 'is-active' : ''}`}
-                    title={item.path}
+                    title={isDirectory ? `${item.path}/` : item.path}
                     onMouseEnter={() => setActiveIndex(index)}
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => acceptSuggestion(item)}
                   >
-                    <FileText size={14} className="assist-icon" aria-hidden="true" />
+                    {isDirectory ? (
+                      <Folder size={14} className="assist-icon" aria-hidden="true" />
+                    ) : (
+                      <FileText size={14} className="assist-icon" aria-hidden="true" />
+                    )}
                     <span className="assist-file-path">
                       <span className="assist-file-dir">{directory}</span>
-                      <span className="assist-file-name">{basename}</span>
+                      <span className="assist-file-name">{isDirectory ? `${basename}/` : basename}</span>
                     </span>
                   </button>
                 )

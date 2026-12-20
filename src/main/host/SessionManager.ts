@@ -22,6 +22,7 @@ import type {
   ContextUsageInfo,
   CreateSessionInput,
   ErrorEvent,
+  FileReferenceCandidate,
   HostEvent,
   ModelOption,
   PendingPermission,
@@ -52,7 +53,7 @@ import {
 } from './SessionRuntime'
 import { AppStore, type StoredSessionMeta } from './store'
 import { TranscriptHintsReader, type TranscriptHints } from './transcriptHints'
-import { listWorkspaceFiles as scanWorkspaceFiles } from './workspaceFiles'
+import { listFileReferences as scanFileReferences } from './workspaceFiles'
 
 interface SessionState {
   events: UiEvent[]
@@ -1052,9 +1053,9 @@ export class SessionManager {
     return promise
   }
 
-  /** Workspace files for the composer's `@` picker (Git-aware when possible). */
-  async listWorkspaceFiles(cwd: string): Promise<string[]> {
-    return scanWorkspaceFiles(cwd)
+  /** `@file` candidates for the composer, scoped to the session working directory. */
+  async listFileReferences(cwd: string, query: string): Promise<FileReferenceCandidate[]> {
+    return scanFileReferences(cwd, query)
   }
 
   /**

@@ -5,6 +5,7 @@ import type {
   BootstrapData,
   ContextUsageInfo,
   CreateSessionInput,
+  FileReferenceCandidate,
   GitWorkspaceInfo,
   HostEvent,
   ModelOption,
@@ -48,7 +49,8 @@ const api: OhMyCcApi = {
   getModelCatalog: (cwd?: string) => ipcRenderer.invoke(IPC.getModelCatalog, cwd) as Promise<ModelOption[]>,
   getDefaultEffort: (cwd?: string) =>
     ipcRenderer.invoke(IPC.getDefaultEffort, cwd) as Promise<string | null>,
-  listWorkspaceFiles: (cwd: string) => ipcRenderer.invoke(IPC.listWorkspaceFiles, cwd) as Promise<string[]>,
+  listFileReferences: (cwd: string, query: string) =>
+    ipcRenderer.invoke(IPC.listFileReferences, cwd, query) as Promise<FileReferenceCandidate[]>,
   listSlashCommands: (cwd?: string) => ipcRenderer.invoke(IPC.listSlashCommands, cwd) as Promise<SlashCommandOption[]>,
   getGitWorkspaceInfo: (cwd: string) =>
     ipcRenderer.invoke(IPC.getGitWorkspaceInfo, cwd) as Promise<GitWorkspaceInfo>,

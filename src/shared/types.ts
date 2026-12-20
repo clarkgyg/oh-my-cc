@@ -36,6 +36,14 @@ export interface SlashCommandOption {
   builtin?: boolean
 }
 
+/** One path-only `@file` completion candidate, relative to the session cwd. */
+export interface FileReferenceCandidate {
+  /** User-facing path accepted by the prompt; directories have no trailing slash. */
+  path: string
+  /** Directories stay open for completion; files finish the mention. */
+  kind: 'file' | 'directory'
+}
+
 export interface GitRemoteInfo {
   name: string
   url: string
@@ -308,7 +316,7 @@ export interface OhMyCcApi {
   getModelCatalog(cwd?: string): Promise<ModelOption[]>
   /** Applied reasoning effort the local Claude Code uses when none is chosen. */
   getDefaultEffort(cwd?: string): Promise<string | null>
-  listWorkspaceFiles(cwd: string): Promise<string[]>
+  listFileReferences(cwd: string, query: string): Promise<FileReferenceCandidate[]>
   listSlashCommands(cwd?: string): Promise<SlashCommandOption[]>
   getGitWorkspaceInfo(cwd: string): Promise<GitWorkspaceInfo>
   respondPermission(

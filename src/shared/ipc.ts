@@ -17,7 +17,7 @@ export const IPC = {
   setEffort: 'session:setEffort',
   getModelCatalog: 'models:list',
   getDefaultEffort: 'models:defaultEffort',
-  listWorkspaceFiles: 'files:list',
+  listFileReferences: 'files:references',
   listSlashCommands: 'commands:list',
   getGitWorkspaceInfo: 'git:workspaceInfo',
   respondPermission: 'session:respondPermission',
