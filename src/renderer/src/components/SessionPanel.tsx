@@ -1,43 +1,32 @@
-import { useMemo, useState, type RefObject } from 'react'
+import { useEffect, useMemo, useState, type RefObject } from 'react'
 import {
-  Bot,
+  AlertCircle,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   FileDiff,
   Folder,
   GitBranch,
-  ListTodo,
   LoaderCircle,
-  Monitor,
   Square,
-  SquareTerminal,
-  Workflow,
 } from 'lucide-react'
-import type { BackgroundTaskInfo, SessionDetail, ToolEvent } from '@shared/types'
-import { toolLabel } from '@shared/modes'
+import type { BackgroundTaskInfo, SessionDetail } from '@shared/types'
 import { collectChanges } from '../lib/changes'
-import { normalizeError } from '../lib/format'
+import { normalizeError, relativeTime } from '../lib/format'
+import {
+  deriveBackgroundActivities,
+  deriveSubagentActivities,
+  foldActivityItems,
+  formatActivityDuration,
+  selectAutoCollapsedSections,
+  type PanelActivityItem,
+} from '../lib/sessionPanelActivities'
 
-type PanelSection = 'environment' | 'tasks'
+type PanelSection = 'environment' | 'subagents' | 'background'
+type ActivitySectionId = Exclude<PanelSection, 'environment'>
 
-function backgroundTaskTypeInfo(task: BackgroundTaskInfo): {
-  label: string
-  Icon: typeof Folder
-} {
-  switch (task.taskType) {
-    case 'local_bash':
-      return { label: '后台命令', Icon: SquareTerminal }
-    case 'local_agent':
-      return { label: '子代理', Icon: Bot }
-    case 'local_workflow':
-      return { label: '工作流', Icon: Workflow }
-    case 'local_monitor':
-    case 'monitor':
-      return { label: '监控', Icon: Monitor }
-    default:
-      return { label: '后台任务', Icon: ListTodo }
-  }
-}
+const EMPTY_BACKGROUND_TASKS: BackgroundTaskInfo[] = []
 
 function splitWorkingDirectory(cwd: string): { name: string; parent: string } {
   const trimmed = cwd.trim()
@@ -63,10 +52,16 @@ export function SessionPanel({
 }) {
   const [collapsed, setCollapsed] = useState<Record<PanelSection, boolean>>({
     environment: false,
-    tasks: false,
+    subagents: false,
+    background: false,
+  })
+  const [expanded, setExpanded] = useState<Record<ActivitySectionId, boolean>>({
+    subagents: false,
+    background: false,
   })
   const [stopping, setStopping] = useState<Set<string>>(() => new Set())
   const [panelError, setPanelError] = useState<string | null>(null)
+  const [now, setNow] = useState(() => Date.now())
 
   const changes = useMemo(
     () => collectChanges(detail.events, detail.summary.cwd),
@@ -74,21 +69,40 @@ export function SessionPanel({
   )
   const totalAdded = changes.reduce((sum, file) => sum + file.added, 0)
   const totalRemoved = changes.reduce((sum, file) => sum + file.removed, 0)
-  const runningTools = useMemo(
-    () =>
-      detail.events.filter(
-        (event): event is ToolEvent => event.kind === 'tool' && event.status === 'running',
-      ),
-    [detail.events],
+  const backgroundTasks = detail.info.backgroundTasks ?? EMPTY_BACKGROUND_TASKS
+  const subagentActivities = useMemo(
+    () => deriveSubagentActivities(detail.events, backgroundTasks),
+    [detail.events, backgroundTasks],
   )
-  const backgroundTasks = detail.info.backgroundTasks ?? []
-  const backgroundToolUseIds = new Set(
-    backgroundTasks
-      .map((task) => task.toolUseId)
-      .filter((toolUseId): toolUseId is string => Boolean(toolUseId)),
+  const backgroundActivities = useMemo(
+    () => deriveBackgroundActivities(backgroundTasks),
+    [backgroundTasks],
   )
-  const activeTools = runningTools.filter((tool) => !backgroundToolUseIds.has(tool.toolUseId))
-  const taskCount = activeTools.length + backgroundTasks.length
+  const hasRunningActivity =
+    subagentActivities.some((item) => item.status === 'running') ||
+    backgroundActivities.some((item) => item.status === 'running')
+
+  useEffect(() => {
+    if (!hasRunningActivity) return
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000)
+    return () => window.clearInterval(timer)
+  }, [hasRunningActivity])
+
+  const activitySections = useMemo(() => {
+    const sections: Array<{ id: ActivitySectionId; items: PanelActivityItem[] }> = []
+    if (!collapsed.subagents && subagentActivities.length > 0) {
+      sections.push({ id: 'subagents', items: subagentActivities })
+    }
+    if (!collapsed.background && backgroundActivities.length > 0) {
+      sections.push({ id: 'background', items: backgroundActivities })
+    }
+    return sections
+  }, [collapsed.subagents, collapsed.background, subagentActivities, backgroundActivities])
+  const autoCollapsed = useMemo(
+    () => selectAutoCollapsedSections(activitySections),
+    [activitySections],
+  )
 
   const cwd = detail.summary.cwd
   const directory = splitWorkingDirectory(cwd)
@@ -115,9 +129,120 @@ export function SessionPanel({
     }
   }
 
+  const renderActivityRow = (item: PanelActivityItem) => {
+    const running = item.status === 'running'
+    const isStopping = item.taskId != null && stopping.has(item.taskId)
+    const taskId = item.taskId
+    const timeLabel =
+      item.time == null
+        ? ''
+        : running
+          ? formatActivityDuration(now - item.time)
+          : relativeTime(item.time)
+    const statusLabel = running ? '运行中' : item.status === 'failed' ? '失败' : '已完成'
+    const title = [
+      item.text,
+      `${statusLabel}${item.kindLabel ? ` · ${item.kindLabel}` : ''}`,
+      taskId ? `任务 ID：${taskId}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n')
+    return (
+      <div
+        key={item.id}
+        className={`session-panel-row session-panel-row-static session-panel-activity is-${item.status}`}
+        title={title}
+      >
+        <span
+          className={`session-panel-row-icon ${running ? 'session-panel-task-icon' : ''}`}
+          aria-hidden="true"
+        >
+          {running ? (
+            <LoaderCircle size={14} className="spin" />
+          ) : item.status === 'failed' ? (
+            <AlertCircle size={14} />
+          ) : (
+            <CheckCircle2 size={14} />
+          )}
+        </span>
+        <span className="session-panel-row-body">{item.text}</span>
+        {timeLabel && <span className="session-panel-row-note">{timeLabel}</span>}
+        {taskId && (
+          <button
+            type="button"
+            className="session-panel-stop"
+            disabled={isStopping}
+            onClick={() => void stopTask(taskId)}
+            aria-label={isStopping ? '正在停止后台任务' : `停止后台任务：${item.text}`}
+            title={isStopping ? '正在停止…' : '停止后台任务'}
+          >
+            {isStopping ? (
+              <LoaderCircle size={12} className="spin" />
+            ) : (
+              <Square size={10} fill="currentColor" />
+            )}
+          </button>
+        )}
+      </div>
+    )
+  }
+
+  const renderActivitySection = (
+    id: ActivitySectionId,
+    title: string,
+    items: PanelActivityItem[],
+  ) => {
+    const folded = autoCollapsed.has(id)
+    const { shown, foldable } = foldActivityItems(items, folded, expanded[id])
+    return (
+      <section className="session-panel-section" data-session-panel-section={id}>
+        <button
+          type="button"
+          className="session-panel-section-title"
+          aria-expanded={!collapsed[id]}
+          onClick={() => toggle(id)}
+        >
+          <span className="session-panel-section-label">
+            {title}
+            <span className="session-panel-count">{items.length}</span>
+          </span>
+          {collapsed[id] ? (
+            <ChevronRight size={13} className="session-panel-chevron" aria-hidden="true" />
+          ) : (
+            <ChevronDown size={13} className="session-panel-chevron" aria-hidden="true" />
+          )}
+        </button>
+        {!collapsed[id] && (
+          <div className="session-panel-rows">
+            {shown.map(renderActivityRow)}
+            {foldable && (
+              <div className="session-panel-fold-row">
+                <button
+                  type="button"
+                  className="session-panel-fold-button"
+                  aria-expanded={expanded[id]}
+                  onClick={() =>
+                    setExpanded((previous) => ({ ...previous, [id]: !previous[id] }))
+                  }
+                >
+                  {expanded[id] ? (
+                    <ChevronUp size={13} aria-hidden="true" />
+                  ) : (
+                    <ChevronDown size={13} aria-hidden="true" />
+                  )}
+                  <span>{expanded[id] ? '收起' : '展开'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    )
+  }
+
   return (
     <aside ref={panelRef} id="session-panel" className="session-panel" aria-label="会话面板">
-      <section className="session-panel-section">
+      <section className="session-panel-section" data-session-panel-section="environment">
         <button
           type="button"
           className="session-panel-section-title"
@@ -201,77 +326,11 @@ export function SessionPanel({
         )}
       </section>
 
-      {taskCount > 0 && (
-        <section className="session-panel-section">
-          <button
-            type="button"
-            className="session-panel-section-title"
-            aria-expanded={!collapsed.tasks}
-            onClick={() => toggle('tasks')}
-          >
-            <span className="session-panel-section-label">
-              任务
-              <span className="session-panel-count">{taskCount}</span>
-            </span>
-            {collapsed.tasks ? (
-              <ChevronRight size={13} className="session-panel-chevron" aria-hidden="true" />
-            ) : (
-              <ChevronDown size={13} className="session-panel-chevron" aria-hidden="true" />
-            )}
-          </button>
-          {!collapsed.tasks && (
-            <div className="session-panel-rows">
-              {backgroundTasks.map((task) => {
-                const { label, Icon } = backgroundTaskTypeInfo(task)
-                const isStopping = stopping.has(task.taskId)
-                const title = task.description || label
-                return (
-                  <div
-                    key={`background:${task.taskId}`}
-                    className="session-panel-row session-panel-row-static"
-                    title={`${title}\n${label} · 运行中\n任务 ID：${task.taskId}`}
-                  >
-                    <span
-                      className="session-panel-row-icon session-panel-task-icon"
-                      aria-hidden="true"
-                    >
-                      <LoaderCircle size={14} className="spin" />
-                    </span>
-                    <span className="session-panel-row-body">{title}</span>
-                    <span className="session-panel-row-note session-panel-task-kind">
-                      <Icon size={12} aria-hidden="true" />
-                      {label}
-                    </span>
-                    <button
-                      type="button"
-                      className="session-panel-stop"
-                      disabled={isStopping}
-                      onClick={() => void stopTask(task.taskId)}
-                      aria-label={isStopping ? '正在停止后台任务' : `停止后台任务：${title}`}
-                      title={isStopping ? '正在停止…' : '停止后台任务'}
-                    >
-                      {isStopping ? (
-                        <LoaderCircle size={12} className="spin" />
-                      ) : (
-                        <Square size={10} fill="currentColor" />
-                      )}
-                    </button>
-                  </div>
-                )
-              })}
-              {activeTools.map((tool) => (
-                <div key={tool.id} className="session-panel-row session-panel-row-static">
-                  <span className="session-panel-row-icon session-panel-task-icon" aria-hidden="true">
-                    <LoaderCircle size={14} className="spin" />
-                  </span>
-                  <span className="session-panel-row-body">{toolLabel(tool.name)}</span>
-                  <span className="session-panel-row-note">运行中</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
+      {subagentActivities.length > 0 &&
+        renderActivitySection('subagents', '子智能体', subagentActivities)}
+      {backgroundActivities.length > 0 &&
+        renderActivitySection('background', '后台任务', backgroundActivities)}
+
       {panelError && (
         <div className="session-panel-error" role="alert">
           {panelError}
