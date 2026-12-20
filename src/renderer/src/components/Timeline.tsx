@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { AlertCircle, CheckCircle2, Info, Sparkles } from 'lucide-react'
 import type { SessionDetail, StreamingDraft, UiEvent } from '@shared/types'
-import { formatCost, formatDuration } from '../lib/format'
+import { formatDuration } from '../lib/format'
 import { Markdown } from './Markdown'
 import { PermissionCard } from './PermissionCard'
 import { ToolCard } from './ToolCard'
@@ -104,7 +104,6 @@ function EventView({ event, cwd }: { event: UiEvent; cwd?: string }) {
             <CheckCircle2 size={13} />
             <span>本轮完成</span>
             {event.durationMs != null && <span>{formatDuration(event.durationMs)}</span>}
-            {event.costUsd != null && <span>{formatCost(event.costUsd)}</span>}
           </div>
         </div>
       )

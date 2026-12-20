@@ -39,8 +39,10 @@ import type {
 } from '../../shared/types'
 import { toolLabel } from '../../shared/modes'
 import { detectGitBranch } from './git'
+import { isLocalSelectionSuperseded, resolveMetadatum } from './sessionMetadata'
 import { SessionRuntime } from './SessionRuntime'
 import { AppStore, type StoredSessionMeta } from './store'
+import { TranscriptHintsReader, type TranscriptHints } from './transcriptHints'
 
 interface SessionState {
   events: UiEvent[]
@@ -120,6 +122,7 @@ export class SessionManager {
   private readonly states = new Map<string, SessionState>()
   private readonly runtimes = new Map<string, SessionRuntime>()
   private readonly sdkInfos = new Map<string, SDKSessionInfo>()
+  private readonly hints: TranscriptHintsReader
   private readonly modelCatalogCache = new Map<string, { checkedAt: number; models: ModelOption[] }>()
   private readonly modelCatalogPending = new Map<string, Promise<ModelOption[]>>()
 
@@ -127,6 +130,7 @@ export class SessionManager {
     this.deps = deps
     this.store = new AppStore(deps.dataDir)
     this.meta = this.store.loadMeta()
+    this.hints = new TranscriptHintsReader()
   }
 
   getStore(): AppStore {
@@ -160,13 +164,104 @@ export class SessionManager {
     } catch (error) {
       if (process.env.OH_MY_CC_DEBUG) console.warn('[host] listSessions failed:', error)
     }
+    // Bring legacy app-only values (custom title / archive flag) into Claude
+    // Code the first time this version sees them. Native values always win.
+    await this.pushPendingLocalMetadata()
     const ids = new Set<string>([
       ...this.meta.keys(),
       ...this.sdkInfos.keys(),
       ...this.summaries.keys(),
     ])
     for (const id of ids) this.mergeSummary(id)
+    let metaChanged = false
+    for (const id of this.meta.keys()) {
+      if (this.reconcileMeta(id)) metaChanged = true
+    }
+    if (metaChanged) this.saveMeta()
     this.deps.broadcast({ type: 'sessions', sessions: this.listSessions() })
+  }
+
+  /**
+   * If the app has a local rename/archive choice that Claude Code has not
+   * recorded yet (e.g. renamed before the first transcript existed), write it
+   * through the SDK so Claude Code's record becomes the single source.
+   */
+  private async pushPendingLocalMetadata(): Promise<void> {
+    for (const id of this.sdkInfos.keys()) {
+      const meta = this.meta.get(id)
+      const info = this.sdkInfos.get(id)
+      if (!meta || !info) continue
+      const dir = meta.cwd || info.cwd
+      const options = dir ? { dir } : undefined
+      if (meta.customTitle && !info.customTitle) {
+        try {
+          await renameSession(id, meta.customTitle, options)
+          info.customTitle = meta.customTitle
+        } catch {
+          // Keep the local fallback title if Claude Code has no session file yet.
+        }
+      }
+      if (meta.archived === true && info.archived === undefined) {
+        try {
+          await archiveSession(id, options)
+          info.archived = true
+        } catch {
+          // Keep the local fallback archive flag for sessions without a transcript.
+        }
+      }
+    }
+  }
+
+  /**
+   * Drop local copies once Claude Code is authoritative for them. A pending
+   * model/mode selection made after the latest transcript entry is kept until
+   * Claude records it (or the user changes it again).
+   */
+  private reconcileMeta(id: string): boolean {
+    const meta = this.meta.get(id)
+    if (!meta) return false
+    const info = this.sdkInfos.get(id)
+    const hints = this.hints.get(id)
+    let changed = false
+    if (info) {
+      if (meta.archived !== undefined) {
+        delete meta.archived
+        changed = true
+      }
+      if (meta.title !== undefined) {
+        delete meta.title
+        changed = true
+      }
+    }
+    if (info?.customTitle && meta.customTitle !== undefined) {
+      delete meta.customTitle
+      changed = true
+    }
+    if (hints.model !== undefined && meta.model !== undefined) {
+      delete meta.model
+      changed = true
+    }
+    if (
+      isLocalSelectionSuperseded(
+        { value: hints.requestedModel, at: hints.requestedModelAt },
+        { value: meta.requestedModel, at: meta.requestedModelAt },
+      )
+    ) {
+      delete meta.requestedModel
+      delete meta.requestedModelAt
+      changed = true
+    }
+    if (
+      isLocalSelectionSuperseded(
+        { value: hints.permissionMode, at: hints.permissionModeAt },
+        { value: meta.permissionMode, at: meta.permissionModeAt },
+      )
+    ) {
+      delete meta.permissionMode
+      delete meta.permissionModeAt
+      changed = true
+    }
+    return changed
   }
 
   private mergeSummary(id: string): SessionSummary | null {
@@ -174,11 +269,13 @@ export class SessionManager {
     const info = this.sdkInfos.get(id)
     const existing = this.summaries.get(id)
     if (!meta && !info && !existing) return null
+    const hints: TranscriptHints = this.hints.get(id)
+    const live = this.states.get(id)?.info
 
     const cwd = existing?.cwd || info?.cwd || meta?.cwd || ''
     const title =
-      meta?.customTitle ||
       info?.customTitle ||
+      meta?.customTitle ||
       info?.summary ||
       meta?.title ||
       existing?.title ||
@@ -201,14 +298,23 @@ export class SessionManager {
       // SDK session metadata may carry a placeholder like "HEAD" for folders
       // that are not Git repositories. Ask Git itself before showing a branch.
       gitBranch: detectGitBranch(cwd),
-      archived: meta?.archived ?? info?.archived ?? existing?.archived ?? false,
+      // Claude Code is authoritative whenever it knows this session. The
+      // local flag is only a fallback for a session without a native record.
+      archived: info ? info.archived === true : (meta?.archived ?? existing?.archived ?? false),
       status,
-      model: this.states.get(id)?.info.model ?? existing?.model ?? meta?.model,
+      model: live?.model ?? hints.model ?? existing?.model ?? meta?.model,
       requestedModel:
-        this.states.get(id)?.info.requestedModel ?? existing?.requestedModel ?? meta?.requestedModel,
-      permissionMode: this.states.get(id)?.info.permissionMode ?? existing?.permissionMode ?? meta?.permissionMode,
-      totalCostUsd: meta?.totalCostUsd ?? existing?.totalCostUsd,
-      lastPrompt: meta?.lastPrompt ?? existing?.lastPrompt,
+        live?.requestedModel ??
+        resolveMetadatum(
+          { value: hints.requestedModel, at: hints.requestedModelAt },
+          { value: meta?.requestedModel, at: meta?.requestedModelAt },
+        ),
+      permissionMode:
+        live?.permissionMode ??
+        resolveMetadatum(
+          { value: hints.permissionMode, at: hints.permissionModeAt },
+          { value: meta?.permissionMode, at: meta?.permissionModeAt },
+        ),
       resumable: meta?.started === true || Boolean(info),
     }
     this.summaries.set(id, summary)
@@ -275,12 +381,12 @@ export class SessionManager {
       }
     }
 
-    const meta = this.meta.get(id)
+    const summary = this.summaries.get(id)
     state.info = {
       ...state.info,
-      model: state.info.model ?? meta?.model,
-      requestedModel: state.info.requestedModel ?? meta?.requestedModel,
-      permissionMode: state.info.permissionMode ?? meta?.permissionMode,
+      model: state.info.model ?? summary?.model,
+      requestedModel: state.info.requestedModel ?? summary?.requestedModel,
+      permissionMode: state.info.permissionMode ?? summary?.permissionMode,
     }
     return state
   }
@@ -403,15 +509,34 @@ export class SessionManager {
     }
   }
 
-  private async refreshTitleFromSdk(id: string): Promise<void> {
+  private async refreshSdkInfo(id: string): Promise<void> {
     const cwd = this.summaries.get(id)?.cwd
     try {
       const info = await getSessionInfo(id, { dir: cwd || undefined })
       if (info) this.sdkInfos.set(id, info)
     } catch {
-      // Title refresh is best effort.
+      // Native info refresh is best effort.
+    }
+    // A rename/archive made before the transcript existed is flushed now.
+    const meta = this.meta.get(id)
+    const info = this.sdkInfos.get(id)
+    if (meta && info) {
+      try {
+        const options = (meta.cwd || info.cwd) ? { dir: meta.cwd || info.cwd } : undefined
+        if (meta.customTitle && !info.customTitle) {
+          await renameSession(id, meta.customTitle, options)
+          info.customTitle = meta.customTitle
+        }
+        if (meta.archived === true && info.archived === undefined) {
+          await archiveSession(id, options)
+          info.archived = true
+        }
+      } catch {
+        // Fallback values stay in place when Claude Code has no record yet.
+      }
     }
     this.mergeSummary(id)
+    if (this.reconcileMeta(id)) this.saveMeta()
     this.emitSummary(id)
   }
 
@@ -432,7 +557,7 @@ export class SessionManager {
       cwd: summary.cwd,
       claudeExe,
       initialMode: state.info.permissionMode ?? summary.permissionMode ?? 'default',
-      model: state.info.requestedModel ?? meta.requestedModel ?? state.info.model ?? summary.model,
+      model: state.info.requestedModel ?? summary.requestedModel ?? state.info.model ?? summary.model,
       resume: meta.started === true || Boolean(this.sdkInfos.get(id)),
       handlers: {
         onEvent: (event) => this.handleRuntimeEvent(id, event),
@@ -472,9 +597,9 @@ export class SessionManager {
             meta.started = true
             if (summaryNow) summaryNow.resumable = true
           }
-          if (info.model) meta.model = info.model
-          if (info.requestedModel !== undefined) meta.requestedModel = info.requestedModel
-          if (info.permissionMode) meta.permissionMode = info.permissionMode
+          // Runtime-reported model/mode come from Claude Code itself; they are
+          // not stored locally. Explicit app selections are persisted in
+          // setModel/setPermissionMode as pending values only.
           this.saveMeta()
           this.deps.broadcast({ type: 'session:info', sessionId: id, info: { ...(current?.info ?? info) } })
           this.emitSummary(id)
@@ -486,14 +611,7 @@ export class SessionManager {
           summaryNow.updatedAt = Date.now()
           this.emitSummary(id)
         },
-        onResult: ({ totalCostUsd, isError }) => {
-          const summaryNow = this.summaries.get(id)
-          if (summaryNow && totalCostUsd != null) summaryNow.totalCostUsd = totalCostUsd
-          if (totalCostUsd != null) {
-            meta.totalCostUsd = totalCostUsd
-            meta.updatedAt = Date.now()
-            this.saveMeta()
-          }
+        onResult: ({ isError }) => {
           this.deps.notify?.(
             isError ? 'error' : 'done',
             isError ? '会话出错' : '会话已完成',
@@ -521,7 +639,6 @@ export class SessionManager {
     if (summary) {
       summary.updatedAt = Date.now()
       if (event.kind === 'result') {
-        if (event.costUsd != null) summary.totalCostUsd = event.costUsd
         if (event.isError && event.text) {
           const errorEvent: ErrorEvent = {
             id: `error:result:${event.id}`,
@@ -542,9 +659,8 @@ export class SessionManager {
     if (event.kind === 'result') {
       const meta = this.ensureMeta(id)
       meta.updatedAt = Date.now()
-      if (event.costUsd != null) meta.totalCostUsd = event.costUsd
       this.saveMeta()
-      void this.refreshTitleFromSdk(id)
+      void this.refreshSdkInfo(id)
     }
   }
 
@@ -558,17 +674,18 @@ export class SessionManager {
 
     const id = randomUUID()
     const now = Date.now()
+    const requestedModel = input.model?.trim() || undefined
     const meta: StoredSessionMeta = {
       id,
       cwd,
       createdAt: now,
       updatedAt: now,
-      requestedModel: input.model?.trim() || undefined,
+      requestedModel,
+      requestedModelAt: requestedModel ? now : undefined,
       permissionMode: input.permissionMode as SdkPermissionMode,
+      permissionModeAt: now,
       title: makeTitle(text),
-      lastPrompt: text,
       started: false,
-      archived: false,
     }
     this.meta.set(id, meta)
     this.saveMeta()
@@ -583,7 +700,6 @@ export class SessionManager {
       model: meta.model,
       requestedModel: meta.requestedModel,
       permissionMode: meta.permissionMode,
-      lastPrompt: text,
       archived: false,
       resumable: false,
     }
@@ -607,10 +723,8 @@ export class SessionManager {
     const runtime = this.ensureRuntime(id)
     runtime.send(trimmed)
     const meta = this.ensureMeta(id)
-    meta.lastPrompt = trimmed
     meta.updatedAt = Date.now()
     this.saveMeta()
-    summary.lastPrompt = trimmed
     summary.updatedAt = Date.now()
     this.emitSummary(id)
   }
@@ -631,6 +745,7 @@ export class SessionManager {
     }
     const meta = this.ensureMeta(id)
     meta.permissionMode = actual
+    meta.permissionModeAt = Date.now()
     this.saveMeta()
     const summary = this.summaries.get(id)
     if (summary) summary.permissionMode = actual
@@ -646,6 +761,7 @@ export class SessionManager {
     if (state) state.info = { ...state.info, requestedModel: model }
     const meta = this.ensureMeta(id)
     meta.requestedModel = model
+    meta.requestedModelAt = Date.now()
     this.saveMeta()
     const summary = this.summaries.get(id)
     if (summary) summary.requestedModel = model
@@ -736,35 +852,74 @@ export class SessionManager {
   async renameSession(id: string, title: string): Promise<void> {
     const clean = title.trim()
     if (!clean) throw new Error('标题不能为空。')
-    const meta = this.ensureMeta(id)
-    meta.customTitle = clean
-    meta.updatedAt = Date.now()
-    this.saveMeta()
-    const summary = this.summaries.get(id)
+    const summary = this.summaries.get(id) ?? this.mergeSummary(id) ?? undefined
+    const info = this.sdkInfos.get(id)
+    const meta = this.meta.get(id)
+    let nativeApplied = false
+    try {
+      await renameSession(id, clean, { dir: summary?.cwd || meta?.cwd || undefined })
+      nativeApplied = true
+    } catch (error) {
+      // Claude Code knows this session, so a failed native rename is a real
+      // error. Only sessions without any transcript use the local draft title.
+      if (info) throw error
+    }
+    if (nativeApplied) {
+      // custom-title is now stored in Claude Code's transcript; drop the fallback.
+      if (info) info.customTitle = clean
+      if (meta?.customTitle !== undefined || meta?.title !== undefined) {
+        if (meta) {
+          delete meta.customTitle
+          delete meta.title
+          meta.updatedAt = Date.now()
+          this.saveMeta()
+        }
+      }
+    } else {
+      const draft = this.ensureMeta(id)
+      draft.customTitle = clean
+      draft.updatedAt = Date.now()
+      this.saveMeta()
+    }
     if (summary) summary.title = clean
     this.emitSummary(id)
-    try {
-      await renameSession(id, clean, { dir: summary?.cwd || undefined })
-    } catch {
-      // Our own title still wins in this app; SDK rename is best effort.
-    }
   }
 
   async setArchived(id: string, archived: boolean): Promise<void> {
-    const meta = this.ensureMeta(id)
-    meta.archived = archived
-    meta.updatedAt = Date.now()
-    this.saveMeta()
-    const summary = this.summaries.get(id)
+    const summary = this.summaries.get(id) ?? this.mergeSummary(id)
+    const info = this.sdkInfos.get(id)
+    const meta = this.meta.get(id)
+    const dir = summary?.cwd || meta?.cwd || info?.cwd
+    try {
+      if (archived) {
+        await archiveSession(id, dir ? { dir } : undefined)
+      } else if (info?.archived !== false) {
+        await unarchiveSession(id, dir ? { dir } : undefined)
+      }
+    } catch (error) {
+      // Claude Code knows this session, so surface a failed native archive
+      // instead of reporting a state Claude Code did not accept.
+      if (info) throw error
+      // Sessions without a transcript keep the local fallback flag below.
+    }
+    if (info) {
+      // Claude Code's archive record is the source of truth; remove any local copy.
+      info.archived = archived
+      if (meta?.archived !== undefined) {
+        delete meta.archived
+        meta.updatedAt = Date.now()
+        this.saveMeta()
+      }
+    } else {
+      // Session has no native transcript (draft) — keep a local fallback flag.
+      const draft = this.ensureMeta(id)
+      draft.archived = archived
+      draft.updatedAt = Date.now()
+      this.saveMeta()
+    }
     if (summary) summary.archived = archived
     this.emitSummary(id)
     this.deps.broadcast({ type: 'sessions', sessions: this.listSessions() })
-    try {
-      if (archived) await archiveSession(id)
-      else await unarchiveSession(id)
-    } catch {
-      // App-local archive is still useful even if the SDK has no session file.
-    }
   }
 
   /**

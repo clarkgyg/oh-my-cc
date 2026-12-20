@@ -36,12 +36,6 @@ export function formatDuration(ms?: number): string {
   return `${Math.floor(ms / 60_000)} 分 ${Math.round((ms % 60_000) / 1000)} 秒`
 }
 
-export function formatCost(cost?: number): string {
-  if (cost == null) return ''
-  if (cost < 0.01) return `$${cost.toFixed(4)}`
-  return `$${cost.toFixed(2)}`
-}
-
 export function truncate(text: string, max = 80): string {
   if (text.length <= max) return text
   return text.slice(0, max) + '…'

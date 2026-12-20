@@ -155,7 +155,7 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
                   <ModelMenu
                     models={catalog}
                     value={info.requestedModel ?? summary.requestedModel}
-                    actualModel={info.model}
+                    actualModel={info.model ?? summary.model}
                     loading={modelsLoading}
                     onChange={(model) => void setModel(model)}
                   />

@@ -8,15 +8,21 @@ export interface StoredSessionMeta {
   cwd: string
   createdAt: number
   updatedAt: number
+  /** Cached concrete model reported by a runtime; fallback until Claude's transcript has one. */
   model?: string
+  /** Explicit choice that Claude Code may not have observed yet (unsent selection). */
   requestedModel?: string
+  requestedModelAt?: number
+  /** Explicit mode that Claude Code may not have observed yet (unsent selection). */
   permissionMode?: SdkPermissionMode
+  permissionModeAt?: number
+  /** Provisional title for a session without a native transcript yet, or rename fallback. */
   title?: string
+  /** Rename fallback when the SDK has no transcript for this id yet. */
   customTitle?: string
   started?: boolean
+  /** Archive fallback for sessions Claude Code does not know about. */
   archived?: boolean
-  lastPrompt?: string
-  totalCostUsd?: number
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -41,9 +47,12 @@ function writeJson(file: string, value: unknown): void {
 }
 
 /**
- * Local, app-owned persistence. Claude Code's own transcripts under
- * ~/.claude/projects stay the source of truth for resuming a conversation;
- * this store only caches metadata and the normalized UI event log.
+ * Local, app-owned persistence. Claude Code's own transcripts and archive
+ * records are the source of truth for title, archive state, requested model
+ * and permission mode. This store only keeps transient app-only state (an
+ * unsent model/mode selection or a not-yet-started session draft), fallbacks
+ * for sessions Claude Code does not know about, and the normalized UI event
+ * log used by the renderer.
  */
 export class AppStore {
   readonly dataDir: string
@@ -82,11 +91,32 @@ export class AppStore {
   }
 
   loadMeta(): Map<string, StoredSessionMeta> {
-    const raw = readJson<Record<string, StoredSessionMeta>>(this.metaFile, {})
+    const raw = readJson<Record<string, StoredSessionMeta & Record<string, unknown>>>(this.metaFile, {})
     const map = new Map<string, StoredSessionMeta>()
+    let removedLegacyFields = false
     for (const [id, meta] of Object.entries(raw)) {
-      if (meta && typeof meta.id === 'string') map.set(id, meta)
+      if (!meta || typeof meta.id !== 'string') continue
+      // `totalCostUsd` and `lastPrompt` belonged to the removed cost feature /
+      // an unused cache. Drop them from existing files on load.
+      if ('totalCostUsd' in meta || 'lastPrompt' in meta) removedLegacyFields = true
+      const clean: StoredSessionMeta = {
+        id: meta.id,
+        cwd: typeof meta.cwd === 'string' ? meta.cwd : '',
+        createdAt: typeof meta.createdAt === 'number' ? meta.createdAt : Date.now(),
+        updatedAt: typeof meta.updatedAt === 'number' ? meta.updatedAt : Date.now(),
+      }
+      if (typeof meta.model === 'string') clean.model = meta.model
+      if (typeof meta.requestedModel === 'string') clean.requestedModel = meta.requestedModel
+      if (typeof meta.requestedModelAt === 'number') clean.requestedModelAt = meta.requestedModelAt
+      if (typeof meta.permissionMode === 'string') clean.permissionMode = meta.permissionMode
+      if (typeof meta.permissionModeAt === 'number') clean.permissionModeAt = meta.permissionModeAt
+      if (typeof meta.title === 'string') clean.title = meta.title
+      if (typeof meta.customTitle === 'string') clean.customTitle = meta.customTitle
+      if (typeof meta.started === 'boolean') clean.started = meta.started
+      if (typeof meta.archived === 'boolean') clean.archived = meta.archived
+      map.set(id, clean)
     }
+    if (removedLegacyFields) this.saveMeta(map)
     return map
   }
 
@@ -122,14 +152,21 @@ export class AppStore {
     const file = this.eventFile(sessionId)
     if (!fs.existsSync(file)) return []
     const events: UiEvent[] = []
+    let removedLegacyCost = false
     try {
       const text = fs.readFileSync(file, 'utf8')
       for (const line of text.split(/\r?\n/)) {
         if (!line.trim()) continue
         try {
-          const parsed = JSON.parse(line) as { event?: UiEvent }
-          if (parsed.event && typeof parsed.event.id === 'string' && typeof parsed.event.kind === 'string') {
-            events.push(parsed.event)
+          const parsed = JSON.parse(line) as { event?: UiEvent & { costUsd?: unknown } }
+          const event = parsed.event
+          if (event && typeof event.id === 'string' && typeof event.kind === 'string') {
+            // Cache written by versions that still showed a per-turn cost.
+            if ('costUsd' in event) {
+              delete event.costUsd
+              removedLegacyCost = true
+            }
+            events.push(event)
           }
         } catch {
           // Skip a torn last line; the rest of the log is still useful.
@@ -138,6 +175,7 @@ export class AppStore {
     } catch {
       // Cache only.
     }
+    if (removedLegacyCost) this.rewriteEvents(sessionId, events)
     return events
   }
 

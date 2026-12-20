@@ -33,8 +33,6 @@ export interface SessionSummary {
   /** Model value explicitly chosen by the user; undefined means follow config. */
   requestedModel?: string
   permissionMode?: SdkPermissionMode
-  totalCostUsd?: number
-  lastPrompt?: string
   /** true when the session has a Claude Code transcript that can be resumed. */
   resumable?: boolean
 }
@@ -133,7 +131,6 @@ export interface ResultEvent extends EventBase {
   isError: boolean
   text?: string
   durationMs?: number
-  costUsd?: number
   numTurns?: number
 }
 

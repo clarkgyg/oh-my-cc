@@ -40,7 +40,7 @@ export interface SessionRuntimeDeps {
     onPermissionResolved: (requestId: string) => void
     onInfo: (info: SessionRuntimeInfo) => void
     onStatus: (status: SessionStatus) => void
-    onResult: (result: { totalCostUsd?: number; isError: boolean }) => void
+    onResult: (result: { isError: boolean }) => void
     onClosed: () => void
   }
 }
@@ -625,13 +625,12 @@ export class SessionRuntime {
       isError,
       text: typeof msg.result === 'string' ? msg.result : undefined,
       durationMs: typeof msg.duration_ms === 'number' ? msg.duration_ms : undefined,
-      costUsd: typeof msg.total_cost_usd === 'number' ? msg.total_cost_usd : undefined,
       numTurns: typeof msg.num_turns === 'number' ? msg.num_turns : undefined,
       timestamp: Date.now(),
     }
     this.deps.handlers.onEvent(event)
     this.deps.handlers.onStatus('idle')
-    this.deps.handlers.onResult({ totalCostUsd: event.costUsd, isError })
+    this.deps.handlers.onResult({ isError })
   }
 
   dispose(): void {

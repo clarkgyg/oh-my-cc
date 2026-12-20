@@ -16,9 +16,16 @@ export function modelDescription(model: ModelOption): string | undefined {
 }
 
 function selectedOption(models: ModelOption[], value?: string, actualModel?: string): ModelOption | undefined {
-  if (value) return models.find((model) => model.value === value)
-  if (actualModel) {
-    const matches = models.filter((model) => model.value === actualModel || model.resolvedModel === actualModel)
+  const exact = value ? models.find((model) => model.value === value) : undefined
+  if (exact) return exact
+  // Claude Code's transcript records the resolved model id rather than the
+  // menu alias (e.g. `opus`). Match it against each option's resolved id so
+  // the current choice is still marked after reading native metadata.
+  const wanted = [value, actualModel].filter((item): item is string => Boolean(item))
+  if (wanted.length > 0) {
+    const matches = models.filter(
+      (model) => wanted.includes(model.value) || (model.resolvedModel != null && wanted.includes(model.resolvedModel)),
+    )
     return matches.find((model) => model.value === 'default') ?? matches[0]
   }
   return models.find((model) => model.value === 'default')
