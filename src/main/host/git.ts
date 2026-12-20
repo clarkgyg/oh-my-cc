@@ -1,4 +1,12 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import type {
+  CreateSessionWorktreeInput,
+  GitRemoteInfo,
+  GitWorkspaceInfo,
+} from '../../shared/types'
 
 interface CacheEntry {
   branch: string | undefined
@@ -7,6 +15,7 @@ interface CacheEntry {
 
 const cache = new Map<string, CacheEntry>()
 const CACHE_TTL_MS = 4_000
+const WORKTREE_POOL = path.join('.agents', 'worktrees')
 
 function runGit(cwd: string, args: string[]): string | null {
   try {
@@ -19,6 +28,37 @@ function runGit(cwd: string, args: string[]): string | null {
   } catch {
     return null
   }
+}
+
+interface GitResult {
+  ok: boolean
+  stdout: string
+  stderr: string
+  status: number | null
+}
+
+function runGitResult(cwd: string, args: string[], timeout = 8_000): GitResult {
+  const result = spawnSync('git', ['-C', cwd, ...args], {
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+  })
+  const stdout = typeof result.stdout === 'string' ? result.stdout.trim() : ''
+  const stderr = typeof result.stderr === 'string' ? result.stderr.trim() : ''
+  const failure = result.error instanceof Error ? result.error.message : ''
+  return {
+    ok: result.status === 0,
+    stdout,
+    stderr: stderr || failure,
+    status: result.status,
+  }
+}
+
+function gitOutput(cwd: string, args: string[], timeout = 8_000): string | null {
+  const result = runGitResult(cwd, args, timeout)
+  return result.ok ? result.stdout : null
 }
 
 /**
@@ -51,4 +91,177 @@ export function detectGitBranch(cwd: string | undefined): string | undefined {
 
 export function clearGitBranchCache(): void {
   cache.clear()
+}
+
+/** A safe display label such as `owner/repo`, stripped of credentials. */
+export function gitRepositoryLabel(url: string): string {
+  const value = url.trim().replace(/\.git$/i, '')
+  const scp = /^[^@\s/]+@[^:\s/]+:(.+)$/.exec(value)
+  if (scp) return scp[1].replace(/^\/+/, '').replace(/\\/g, '/')
+  try {
+    const parsed = new URL(value)
+    if (parsed.protocol === 'file:') return parsed.pathname.replace(/^\/+/, '')
+    const pathname = decodeURIComponent(parsed.pathname).replace(/^\/+/, '')
+    if (pathname) return pathname.replace(/\\/g, '/')
+  } catch {
+    // Not a URL (for example a local path remote); fall through.
+  }
+  const normalized = value.replace(/\\/g, '/')
+  const lastSlash = Math.max(normalized.lastIndexOf('/'), normalized.lastIndexOf(':'))
+  return lastSlash >= 0 ? normalized.slice(lastSlash + 1) || normalized : normalized
+}
+
+function remoteInfo(root: string, name: string): GitRemoteInfo {
+  const url = gitOutput(root, ['remote', 'get-url', name], 4_000) ?? ''
+  const listed = gitOutput(root, ['for-each-ref', '--format=%(refname:short)', `refs/remotes/${name}`]) ?? ''
+  const branches = [...new Set(
+    listed
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith(`${name}/`))
+      .map((line) => line.slice(name.length + 1))
+      .filter((branch) => branch && branch !== 'HEAD'),
+  )].sort((a, b) => a.localeCompare(b))
+  return { name, url, repository: gitRepositoryLabel(url), branches }
+}
+
+/** Read the Git state used by the New Session branch/worktree controls. */
+export function getGitWorkspaceInfo(cwd: string): GitWorkspaceInfo {
+  const empty: GitWorkspaceInfo = { isGit: false, localBranches: [], remotes: [] }
+  if (!cwd) return empty
+  try {
+    if (!fs.statSync(cwd).isDirectory()) return empty
+  } catch {
+    return empty
+  }
+  const inside = runGitResult(cwd, ['rev-parse', '--is-inside-work-tree'], 4_000)
+  if (!inside.ok || inside.stdout !== 'true') return empty
+  const rootRaw = gitOutput(cwd, ['rev-parse', '--show-toplevel'], 4_000)
+  if (!rootRaw) return empty
+  const root = path.resolve(rootRaw)
+  const branch = gitOutput(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 4_000) ?? undefined
+  const commit = gitOutput(cwd, ['rev-parse', '--short', 'HEAD'], 4_000) ?? undefined
+  const localRaw = gitOutput(root, ['for-each-ref', '--format=%(refname:short)', 'refs/heads']) ?? ''
+  const localBranches = [...new Set(localRaw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean))]
+  const remoteNames = (gitOutput(root, ['remote'], 4_000) ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+  const remotes = remoteNames
+    .map((name) => remoteInfo(root, name))
+    .sort((a, b) => {
+      if (a.name === 'origin' && b.name !== 'origin') return -1
+      if (b.name === 'origin' && a.name !== 'origin') return 1
+      return a.name.localeCompare(b.name)
+    })
+  return {
+    isGit: true,
+    root,
+    ...(branch ? { currentBranch: branch } : { detached: true }),
+    ...(commit ? { commit } : {}),
+    localBranches,
+    remotes,
+  }
+}
+
+export interface CreatedWorktree {
+  cwd: string
+  branch: string
+  base: string
+}
+
+function validateNewBranch(root: string, branch: string): void {
+  if (
+    !branch ||
+    branch.startsWith('-') ||
+    branch.startsWith('/') ||
+    branch.endsWith('/') ||
+    branch.endsWith('.') ||
+    branch.endsWith('.lock') ||
+    branch.includes('\\') ||
+    branch.includes('..') ||
+    branch.includes('@{') ||
+    branch.includes('//') ||
+    /\s/.test(branch) ||
+    /[\u0000-\u001f~^:?*[]/.test(branch)
+  ) {
+    throw new Error(`分支名称「${branch}」不符合 Git 命名规则。`)
+  }
+  const checked = runGitResult(root, ['check-ref-format', '--branch', branch], 4_000)
+  if (!checked.ok) throw new Error(`分支名称「${branch}」不符合 Git 命名规则。`)
+  const exists = runGitResult(root, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], 4_000)
+  if (exists.ok) throw new Error(`分支「${branch}」已存在，请换一个名称。`)
+}
+
+/**
+ * Create a new branch and a linked worktree for a new Session. The worktree
+ * pool lives under `.agents/worktrees` inside the selected repository and
+ * carries a self-ignoring `.gitignore`, mirroring DSH's layout. The returned
+ * directory becomes the new Session's working directory.
+ */
+export function createSessionWorktree(
+  cwd: string,
+  request: CreateSessionWorktreeInput,
+  sessionId: string,
+): CreatedWorktree {
+  const info = getGitWorkspaceInfo(cwd)
+  if (!info.isGit || !info.root) {
+    throw new Error('所选工作区不是 Git 仓库，无法新建工作树。')
+  }
+  const root = info.root
+  const base = (request.base || info.currentBranch || 'HEAD').trim()
+  let baseRef: string | undefined
+  if (base === 'HEAD') baseRef = 'HEAD'
+  else if (info.localBranches.includes(base)) baseRef = `refs/heads/${base}`
+  else {
+    for (const remote of info.remotes) {
+      if (remote.branches.some((branch) => `${remote.name}/${branch}` === base)) {
+        baseRef = `refs/remotes/${base}`
+        break
+      }
+    }
+  }
+  if (!baseRef) throw new Error(`基础分支「${base}」不存在，请重新选择。`)
+
+  const branch =
+    request.branch?.trim() ||
+    `oh-my-cc-${sessionId.slice(0, 8).toLowerCase()}-${randomBytes(2).toString('hex')}`
+  validateNewBranch(root, branch)
+
+  const pool = path.join(root, WORKTREE_POOL)
+  const destination = path.resolve(pool, ...branch.split('/'))
+  const relative = path.relative(pool, destination)
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+    throw new Error('分支名称对应的创建工作树目录无效。')
+  }
+  if (fs.existsSync(destination)) {
+    throw new Error(`工作树目录已存在：${destination}`)
+  }
+
+  try {
+    fs.mkdirSync(pool, { recursive: true })
+    const ignorePath = path.join(pool, '.gitignore')
+    if (!fs.existsSync(ignorePath)) fs.writeFileSync(ignorePath, '*\n', { flag: 'wx' })
+    fs.mkdirSync(path.dirname(destination), { recursive: true })
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    throw new Error(`无法准备 worktree 目录：${reason}`)
+  }
+
+  const added = runGitResult(
+    root,
+    ['worktree', 'add', '-b', branch, destination, baseRef],
+    60_000,
+  )
+  if (!added.ok) {
+    const detail =
+      added.stderr
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .slice(-1)[0] || 'git worktree add 执行失败。'
+    throw new Error(`创建工作树失败：${detail}`)
+  }
+  clearGitBranchCache()
+  return { cwd: destination, branch, base }
 }

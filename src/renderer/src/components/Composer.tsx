@@ -24,6 +24,8 @@ interface ComposerProps {
   disabled?: boolean
   large?: boolean
   footerLeft?: ReactNode
+  /** Optional controls rendered at the top-left inside the composer card. */
+  topSlot?: ReactNode
   /** Optional control rendered in the right-hand action row before attachments. */
   contextUsageSlot?: ReactNode
   onCycleMode?: () => void
@@ -125,6 +127,7 @@ export function Composer({
   disabled = false,
   large = false,
   footerLeft,
+  topSlot,
   contextUsageSlot,
   onCycleMode,
   attachments = [],
@@ -408,6 +411,7 @@ export function Composer({
           if (files.length > 0) void onAddAttachments?.(files)
         }}
       />
+      {topSlot}
       <PendingAttachmentTray
         attachments={attachments}
         onRemove={(id) => onRemoveAttachment?.(id)}

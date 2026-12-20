@@ -32,6 +32,32 @@ export interface SlashCommandOption {
   builtin?: boolean
 }
 
+export interface GitRemoteInfo {
+  name: string
+  url: string
+  /** Host repository path, e.g. owner/repo, without credentials. */
+  repository: string
+  /** Remote-tracking branch names without the remote prefix. */
+  branches: string[]
+}
+
+export interface GitWorkspaceInfo {
+  isGit: boolean
+  root?: string
+  currentBranch?: string
+  detached?: boolean
+  commit?: string
+  localBranches: string[]
+  remotes: GitRemoteInfo[]
+}
+
+export interface CreateSessionWorktreeInput {
+  /** Local branch name, remote-tracking ref such as origin/main, or HEAD. */
+  base: string
+  /** New branch name; omitted/empty means generate automatically. */
+  branch?: string
+}
+
 export interface SessionSummary {
   id: string
   title: string
@@ -220,6 +246,7 @@ export interface CreateSessionInput {
   model?: string
   text: string
   attachments?: AttachmentPayload[]
+  worktree?: CreateSessionWorktreeInput
 }
 
 export type PermissionDecision = 'allow' | 'allow_always' | 'deny'
@@ -253,6 +280,7 @@ export interface OhMyCcApi {
   getModelCatalog(cwd?: string): Promise<ModelOption[]>
   listWorkspaceFiles(cwd: string): Promise<string[]>
   listSlashCommands(cwd?: string): Promise<SlashCommandOption[]>
+  getGitWorkspaceInfo(cwd: string): Promise<GitWorkspaceInfo>
   respondPermission(
     id: string,
     requestId: string,

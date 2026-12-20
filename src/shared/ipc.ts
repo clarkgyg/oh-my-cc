@@ -16,6 +16,7 @@ export const IPC = {
   getModelCatalog: 'models:list',
   listWorkspaceFiles: 'files:list',
   listSlashCommands: 'commands:list',
+  getGitWorkspaceInfo: 'git:workspaceInfo',
   respondPermission: 'session:respondPermission',
   renameSession: 'session:rename',
   setArchived: 'session:setArchived',

@@ -13,6 +13,7 @@ import type {
 } from '../shared/types'
 import { mergeWorkspacePaths } from '../shared/workspaces'
 import { resolveClaude, type ResolvedClaude } from './host/claude'
+import { getGitWorkspaceInfo } from './host/git'
 import { SessionManager } from './host/SessionManager'
 import { AppStore } from './host/store'
 
@@ -218,6 +219,10 @@ function registerIpc(): void {
   ipcMain.handle(IPC.listSlashCommands, async (_event, cwd?: string) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     return manager.getSlashCommandCatalog(cwd)
+  })
+
+  ipcMain.handle(IPC.getGitWorkspaceInfo, async (_event, cwd: string) => {
+    return getGitWorkspaceInfo(cwd)
   })
 
   ipcMain.handle(

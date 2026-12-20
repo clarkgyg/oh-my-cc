@@ -41,7 +41,7 @@ import type {
 } from '../../shared/types'
 import { parseAttachmentBlock, type AttachmentPayload, type UserAttachment } from '../../shared/attachments'
 import { toolLabel } from '../../shared/modes'
-import { detectGitBranch } from './git'
+import { createSessionWorktree, detectGitBranch } from './git'
 import { isLocalSelectionSuperseded, resolveMetadatum } from './sessionMetadata'
 import { SessionRuntime } from './SessionRuntime'
 import { AppStore, type StoredSessionMeta } from './store'
@@ -690,7 +690,7 @@ export class SessionManager {
   }
 
   async createSession(input: CreateSessionInput, attachments: AttachmentPayload[] = []): Promise<SessionDetail> {
-    const cwd = input.cwd?.trim()
+    let cwd = input.cwd?.trim()
     const attachmentsList = Array.isArray(attachments) ? attachments : []
     const text = input.text?.trim() || (attachmentsList.length > 0 ? '请查看以下附件。' : '')
     if (!cwd) throw new Error('请先选择项目文件夹。')
@@ -699,6 +699,9 @@ export class SessionManager {
     if (!this.deps.getClaudeExe()) throw new Error('没有找到原生 Claude Code 可执行文件（claude.exe）。请先在设置里指定路径。')
 
     const id = randomUUID()
+    if (input.worktree) {
+      cwd = createSessionWorktree(cwd, input.worktree, id).cwd
+    }
     const now = Date.now()
     const requestedModel = input.model?.trim() || undefined
     const meta: StoredSessionMeta = {

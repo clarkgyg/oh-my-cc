@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Sparkles } from 'lucide-react'
-import type { ModelOption, UiPermissionMode } from '@shared/types'
+import type { CreateSessionWorktreeInput, ModelOption, UiPermissionMode } from '@shared/types'
 import { mergeWorkspacePaths } from '@shared/workspaces'
 import { useAppStore } from '../store'
 import { basename, normalizeError } from '../lib/format'
@@ -10,6 +10,7 @@ import { Composer } from './Composer'
 import { ModeMenu, nextEnabledMode } from './ModeMenu'
 import { ModelMenu } from './ModelMenu'
 import { WorkspaceMenu } from './WorkspaceMenu'
+import { WorktreeBar } from './WorktreeBar'
 
 export function NewSession() {
   const settings = useAppStore((state) => state.settings)
@@ -26,7 +27,12 @@ export function NewSession() {
   const [modelsLoading, setModelsLoading] = useState(false)
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
+  const [worktree, setWorktree] = useState<CreateSessionWorktreeInput | null>(null)
   const { attachments, addFiles, removeAttachment, clearAttachments } = usePendingAttachments(toast)
+  const handleWorktreeChange = useCallback(
+    (next: CreateSessionWorktreeInput | null) => setWorktree(next),
+    [],
+  )
 
   const workspaces = useMemo(
     () =>
@@ -72,7 +78,10 @@ export function NewSession() {
   const pickFolder = async () => {
     try {
       const chosen = await window.ohMyCc.chooseFolder()
-      if (chosen) setCwd(chosen)
+      if (chosen) {
+        setCwd(chosen)
+        setWorktree(null)
+      }
     } catch (error) {
       toast(error instanceof Error ? error.message : String(error), 'error')
     }
@@ -80,6 +89,7 @@ export function NewSession() {
 
   const selectWorkspace = (path: string) => {
     setCwd(path)
+    setWorktree(null)
     void updateSettings({ lastFolder: path })
   }
 
@@ -97,6 +107,7 @@ export function NewSession() {
       model,
       text: text.trim(),
       attachments: attachments.map(toAttachmentPayload),
+      ...(worktree ? { worktree } : {}),
     })
     if (id) {
       setText('')
@@ -130,6 +141,11 @@ export function NewSession() {
           workspace={cwd || undefined}
           autoFocus
           large
+          topSlot={
+            cwd ? (
+              <WorktreeBar key={cwd} cwd={cwd} onChange={handleWorktreeChange} />
+            ) : undefined
+          }
           placeholder="描述你想完成的任务…"
           onCycleMode={() => setMode(nextEnabledMode(mode, settings.allowBypassPermissions))}
           attachments={attachments}
