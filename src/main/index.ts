@@ -221,6 +221,11 @@ function registerIpc(): void {
     return manager.getModelCatalog(cwd)
   })
 
+  ipcMain.handle(IPC.getDefaultEffort, async (_event, cwd?: string) => {
+    if (!manager) throw new Error('Host 尚未初始化。')
+    return manager.getDefaultEffort(cwd)
+  })
+
   ipcMain.handle(IPC.listWorkspaceFiles, async (_event, cwd: string) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     return manager.listWorkspaceFiles(cwd)

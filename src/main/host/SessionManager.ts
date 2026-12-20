@@ -174,6 +174,8 @@ export class SessionManager {
   private readonly hints: TranscriptHintsReader
   private readonly modelCatalogCache = new Map<string, { checkedAt: number; models: ModelOption[] }>()
   private readonly modelCatalogPending = new Map<string, Promise<ModelOption[]>>()
+  private readonly defaultEffortCache = new Map<string, { checkedAt: number; effort: string | null }>()
+  private readonly defaultEffortPending = new Map<string, Promise<string | null>>()
   private readonly commandCatalogCache = new Map<string, { checkedAt: number; commands: SlashCommandOption[] }>()
   private readonly commandCatalogPending = new Map<string, Promise<SlashCommandOption[]>>()
 
@@ -1050,6 +1052,75 @@ export class SessionManager {
         catalogQuery?.close?.()
       } catch {
         // The short-lived catalog process is going away.
+      }
+    }
+  }
+
+  /**
+   * Applied effort the local Claude Code uses for a workspace when no effort
+   * is chosen (its model default / settings). A short-lived SDK query reads
+   * getSettings().applied.effort; no user message is sent and no conversation
+   * is created.
+   */
+  async getDefaultEffort(cwd?: string): Promise<string | null> {
+    const claudeExe = this.deps.getClaudeExe()
+    if (!claudeExe) return null
+    let target = cwd?.trim() || os.homedir()
+    try {
+      if (!fs.statSync(target).isDirectory()) target = os.homedir()
+    } catch {
+      target = os.homedir()
+    }
+    const key = target.toLowerCase()
+    const cached = this.defaultEffortCache.get(key)
+    if (cached && Date.now() - cached.checkedAt < 60_000) return cached.effort
+    const pending = this.defaultEffortPending.get(key)
+    if (pending) return pending
+    const promise = this.loadDefaultEffort(target, claudeExe)
+      .then((effort) => {
+        this.defaultEffortCache.set(key, { checkedAt: Date.now(), effort })
+        return effort
+      })
+      .finally(() => {
+        this.defaultEffortPending.delete(key)
+      })
+    this.defaultEffortPending.set(key, promise)
+    return promise
+  }
+
+  private async loadDefaultEffort(cwd: string, claudeExe: string): Promise<string | null> {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 20_000)
+    let effortQuery: ReturnType<typeof query> | null = null
+    try {
+      effortQuery = query({
+        prompt: idlePrompt(),
+        options: {
+          cwd,
+          pathToClaudeCodeExecutable: claudeExe,
+          settingSources: ['user', 'project', 'local'],
+          permissionMode: 'default',
+          abortController: controller,
+          stderr: () => undefined,
+        },
+      })
+      // getSettings is present on the SDK Query at runtime but missing from
+      // the 0.3.x type surface, so it is read through a narrow cast.
+      const settings = await (
+        effortQuery as unknown as {
+          getSettings?: () => Promise<{ applied?: { effort?: string | null } }>
+        }
+      ).getSettings?.()
+      const raw = settings?.applied?.effort
+      return typeof raw === 'string' && raw ? raw : null
+    } catch {
+      return null
+    } finally {
+      clearTimeout(timer)
+      try {
+        effortQuery?.close?.()
+      } catch {
+        // The short-lived effort probe is going away.
       }
     }
   }

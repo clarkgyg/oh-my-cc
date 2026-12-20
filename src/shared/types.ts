@@ -305,6 +305,8 @@ export interface OhMyCcApi {
   setModel(id: string, model: string): Promise<void>
   setEffort(id: string, effort: string | null): Promise<void>
   getModelCatalog(cwd?: string): Promise<ModelOption[]>
+  /** Applied reasoning effort the local Claude Code uses when none is chosen. */
+  getDefaultEffort(cwd?: string): Promise<string | null>
   listWorkspaceFiles(cwd: string): Promise<string[]>
   listSlashCommands(cwd?: string): Promise<SlashCommandOption[]>
   getGitWorkspaceInfo(cwd: string): Promise<GitWorkspaceInfo>

@@ -24,6 +24,7 @@ export function NewSession() {
   const [mode, setMode] = useState<UiPermissionMode>('default')
   const [model, setModel] = useState<string | undefined>(undefined)
   const [effort, setEffort] = useState<string | undefined>(undefined)
+  const [defaultEffort, setDefaultEffort] = useState<string | undefined>(undefined)
   const [models, setModels] = useState<ModelOption[]>([])
   const [modelsLoading, setModelsLoading] = useState(false)
   const [text, setText] = useState('')
@@ -50,6 +51,7 @@ export function NewSession() {
     let alive = true
     setModel(undefined)
     setEffort(undefined)
+    setDefaultEffort(undefined)
     setModels([])
     if (!cwd) {
       setModelsLoading(false)
@@ -58,6 +60,14 @@ export function NewSession() {
       }
     }
     setModelsLoading(true)
+    window.ohMyCc
+      .getDefaultEffort(cwd)
+      .then((value) => {
+        if (alive) setDefaultEffort(value ?? undefined)
+      })
+      .catch(() => {
+        // The default effort is only a slider starting position.
+      })
     window.ohMyCc
       .getModelCatalog(cwd)
       .then((list) => {
@@ -171,6 +181,7 @@ export function NewSession() {
                 models={models}
                 value={model}
                 effort={effort}
+                appliedEffort={defaultEffort}
                 loading={modelsLoading}
                 disabled={!cwd}
                 onChange={(next) => setModel(next)}

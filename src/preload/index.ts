@@ -46,6 +46,8 @@ const api: OhMyCcApi = {
   setEffort: (id: string, effort: string | null) =>
     ipcRenderer.invoke(IPC.setEffort, id, effort) as Promise<void>,
   getModelCatalog: (cwd?: string) => ipcRenderer.invoke(IPC.getModelCatalog, cwd) as Promise<ModelOption[]>,
+  getDefaultEffort: (cwd?: string) =>
+    ipcRenderer.invoke(IPC.getDefaultEffort, cwd) as Promise<string | null>,
   listWorkspaceFiles: (cwd: string) => ipcRenderer.invoke(IPC.listWorkspaceFiles, cwd) as Promise<string[]>,
   listSlashCommands: (cwd?: string) => ipcRenderer.invoke(IPC.listSlashCommands, cwd) as Promise<SlashCommandOption[]>,
   getGitWorkspaceInfo: (cwd: string) =>

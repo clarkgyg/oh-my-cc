@@ -1,18 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Check, ChevronDown, Cpu } from 'lucide-react'
 import type { ModelOption } from '@shared/types'
-
-const EFFORT_LABELS: Record<string, string> = {
-  low: '低',
-  medium: '中',
-  high: '高',
-  xhigh: '超高',
-  max: '最大',
-}
-
-export function effortDisplayName(level: string): string {
-  return EFFORT_LABELS[level] ?? level
-}
 
 export function modelDisplayName(model: ModelOption): string {
   if (model.value === 'default') return '跟随本机配置'
@@ -102,7 +90,31 @@ export function ModelMenu({
   const activeEffort = effort && effortLevels.includes(effort) ? effort : undefined
   const shownEffort =
     activeEffort ?? (appliedEffort && effortLevels.includes(appliedEffort) ? appliedEffort : undefined)
-  const triggerLabel = shownEffort ? `${label} · ${effortDisplayName(shownEffort)}` : label
+  const triggerLabel = shownEffort ? `${label} · ${shownEffort}` : label
+
+  const effortIndex = shownEffort ? Math.max(0, effortLevels.indexOf(shownEffort)) : 0
+  const [sliderIndex, setSliderIndex] = useState(effortIndex)
+  const [sliderDirty, setSliderDirty] = useState(false)
+  const levelsKey = effortLevels.join('|')
+
+  // Follow the applied level when it changes outside the slider (menu opens,
+  // model switches, or a session update arrives).
+  useEffect(() => {
+    setSliderIndex(effortIndex)
+    setSliderDirty(false)
+  }, [effortIndex, levelsKey, open])
+
+  const sliderMax = Math.max(0, effortLevels.length - 1)
+  const safeSliderIndex = Math.min(sliderMax, Math.max(0, sliderIndex))
+  const sliderLevel = effortLevels[safeSliderIndex] ?? ''
+  const sliderFill = sliderMax > 0 ? `${(safeSliderIndex / sliderMax) * 100}%` : '100%'
+
+  const commitEffort = () => {
+    if (!sliderDirty) return
+    const level = effortLevels[safeSliderIndex]
+    setSliderDirty(false)
+    if (level) void onEffortChange?.(level)
+  }
 
   return (
     <div className="model-menu" ref={rootRef}>
@@ -118,8 +130,11 @@ export function ModelMenu({
         <Cpu size={14} />
         <span className="model-trigger-label">{label}</span>
         {shownEffort && (
-          <span className="model-trigger-effort" title={activeEffort ? undefined : '模型默认推理等级'}>
-            {effortDisplayName(shownEffort)}
+          <span
+            className="model-trigger-effort"
+            title={activeEffort ? `推理等级：${activeEffort}` : `模型默认推理等级：${shownEffort}`}
+          >
+            {shownEffort}
           </span>
         )}
         <ChevronDown size={13} />
@@ -168,46 +183,38 @@ export function ModelMenu({
                 <span>推理等级</span>
                 <span>来自本机 Claude Code</span>
               </div>
-              <div className="model-effort-grid">
-                <button
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={activeEffort === undefined}
-                  className={`model-effort-option ${activeEffort === undefined ? 'is-active' : ''}`}
-                  title="使用当前模型的默认推理等级"
-                  onClick={() => {
-                    setOpen(false)
-                    void onEffortChange?.(null)
+              <div className="model-effort-slider">
+                <input
+                  type="range"
+                  className="model-effort-range"
+                  min={0}
+                  max={sliderMax}
+                  step={1}
+                  value={safeSliderIndex}
+                  disabled={disabled || loading}
+                  aria-label="推理等级"
+                  aria-valuetext={sliderLevel}
+                  style={{ '--effort-fill': sliderFill } as CSSProperties}
+                  data-effort-slider=""
+                  onChange={(event) => {
+                    setSliderIndex(Number(event.currentTarget.value))
+                    setSliderDirty(true)
                   }}
-                >
-                  <span className="model-effort-label">默认</span>
-                  {activeEffort === undefined && shownEffort && (
-                    <span className="model-effort-raw">当前 {effortDisplayName(shownEffort)}</span>
-                  )}
-                  {activeEffort === undefined && <Check size={14} />}
-                </button>
-                {effortLevels.map((level) => {
-                  const selected = activeEffort === level
-                  return (
-                    <button
+                  onPointerUp={commitEffort}
+                  onKeyUp={commitEffort}
+                  onBlur={commitEffort}
+                />
+                <div className="model-effort-ticks" aria-hidden="true">
+                  {effortLevels.map((level, index) => (
+                    <span
                       key={level}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={selected}
-                      className={`model-effort-option ${selected ? 'is-active' : ''}`}
-                      title={`推理等级：${effortDisplayName(level)}（${level}）`}
-                      data-effort-level={level}
-                      onClick={() => {
-                        setOpen(false)
-                        void onEffortChange?.(level)
-                      }}
+                      className={index === safeSliderIndex ? 'is-active' : ''}
+                      data-effort-tick={level}
                     >
-                      <span className="model-effort-label">{effortDisplayName(level)}</span>
-                      <span className="model-effort-raw">{level}</span>
-                      {selected && <Check size={14} />}
-                    </button>
-                  )
-                })}
+                      {level}
+                    </span>
+                  ))}
+                </div>
               </div>
             </div>
           )}
