@@ -4,6 +4,7 @@ import {
   Archive,
   ArchiveRestore,
   Folder,
+  FolderOpen,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -13,7 +14,7 @@ import {
   X,
 } from 'lucide-react'
 import type { SessionStatus, SessionSummary } from '@shared/types'
-import { mergeWorkspacePaths } from '@shared/workspaces'
+import { mergeWorkspacePaths, workspaceKey } from '@shared/workspaces'
 import { useAppStore } from '../store'
 import { basename, relativeTime } from '../lib/format'
 import { groupSessionsByWorkspace } from '../lib/workspaceGroups'
@@ -23,6 +24,20 @@ const STATUS_TEXT: Record<SessionStatus, string> = {
   running: '运行中',
   awaiting_permission: '等待审批',
   error: '出错',
+}
+
+const COLLAPSED_WORKSPACES_KEY = 'oh-my-cc:collapsed-workspaces'
+
+function readCollapsedWorkspaces(): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(COLLAPSED_WORKSPACES_KEY)
+    if (!raw) return new Set()
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return new Set()
+    return new Set(parsed.filter((item): item is string => typeof item === 'string'))
+  } catch {
+    return new Set()
+  }
 }
 
 function DeleteSessionDialog({
@@ -98,6 +113,7 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const [editValue, setEditValue] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<SessionSummary | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [collapsedWorkspaces, setCollapsedWorkspaces] = useState<Set<string>>(readCollapsedWorkspaces)
 
   const archivedCount = sessions.filter((session) => session.archived).length
   const canonicalWorkspaces = useMemo(
@@ -114,6 +130,40 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
     })
     return groupSessionsByWorkspace(filtered, canonicalWorkspaces)
   }, [sessions, query, showArchived, canonicalWorkspaces])
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(COLLAPSED_WORKSPACES_KEY, JSON.stringify([...collapsedWorkspaces]))
+    } catch {
+      // Collapse state is a convenience; storage can be unavailable.
+    }
+  }, [collapsedWorkspaces])
+
+  useEffect(() => {
+    if (!selectedId) return
+    const selected = sessions.find((session) => session.id === selectedId)
+    if (!selected) return
+    const key = selected.cwd.trim() ? workspaceKey(selected.cwd) : '(unknown)'
+    setCollapsedWorkspaces((previous) => {
+      if (!previous.has(key)) return previous
+      const next = new Set(previous)
+      next.delete(key)
+      return next
+    })
+    // Only react to selecting a different session; collapsing the active
+    // workspace manually must stay collapsed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId])
+
+  const toggleWorkspace = (key: string) => {
+    setMenuId(null)
+    setCollapsedWorkspaces((previous) => {
+      const next = new Set(previous)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
 
   const startRename = (session: SessionSummary) => {
     setMenuId(null)
@@ -175,12 +225,28 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
             {showArchived ? '还没有归档的会话。' : query ? '没有匹配的会话。' : '还没有会话，点击上方开始一个。'}
           </div>
         )}
-        {groups.map((group) => (
+        {groups.map((group, groupIndex) => {
+          const expanded = query.trim().length > 0 || !collapsedWorkspaces.has(group.key)
+          const listId = `workspace-sessions-${groupIndex}`
+          return (
           <div className="session-group" key={group.key}>
-            <div className="group-title" title={group.cwd}>
-              <Folder size={12} />
+            <button
+              type="button"
+              className={`group-title ${expanded ? 'is-expanded' : 'is-collapsed'}`}
+              title={group.cwd}
+              aria-expanded={expanded}
+              aria-controls={expanded ? listId : undefined}
+              onClick={() => toggleWorkspace(group.key)}
+            >
+              {expanded ? (
+                <FolderOpen size={14} aria-hidden="true" />
+              ) : (
+                <Folder size={14} aria-hidden="true" />
+              )}
               <span>{group.cwd === '(unknown)' ? '未知项目' : basename(group.cwd)}</span>
-            </div>
+            </button>
+            {expanded && (
+            <div id={listId} className="session-group-list">
             {group.list.map((session) => {
               const active = session.id === selectedId
               const editing = editingId === session.id
@@ -276,8 +342,11 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
                 </div>
               )
             })}
+            </div>
+            )}
           </div>
-        ))}
+          )
+        })}
       </div>
 
       <div className="sidebar-footer">
