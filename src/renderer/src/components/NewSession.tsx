@@ -133,6 +133,17 @@ export function NewSession() {
       )}
 
       <div className="new-composer-wrap">
+        <div className="new-composer-toolbar">
+          <WorkspaceMenu
+            workspaces={workspaces}
+            value={cwd}
+            onSelect={selectWorkspace}
+            onAdd={pickFolder}
+          />
+          {cwd && (
+            <WorktreeBar key={cwd} cwd={cwd} onChange={handleWorktreeChange} />
+          )}
+        </div>
         <Composer
           value={text}
           onChange={setText}
@@ -141,11 +152,6 @@ export function NewSession() {
           workspace={cwd || undefined}
           autoFocus
           large
-          topSlot={
-            cwd ? (
-              <WorktreeBar key={cwd} cwd={cwd} onChange={handleWorktreeChange} />
-            ) : undefined
-          }
           placeholder="描述你想完成的任务…"
           onCycleMode={() => setMode(nextEnabledMode(mode, settings.allowBypassPermissions))}
           attachments={attachments}
@@ -153,12 +159,6 @@ export function NewSession() {
           onRemoveAttachment={removeAttachment}
           footerLeft={
             <>
-              <WorkspaceMenu
-                workspaces={workspaces}
-                value={cwd}
-                onSelect={selectWorkspace}
-                onAdd={pickFolder}
-              />
               <ModeMenu
                 value={mode}
                 onChange={(next) => setMode(next)}
