@@ -2166,11 +2166,6 @@ summary:focus-visible {
   font-size: 11.5px;
 }
 
-.model-popover-head span:last-child {
-  font-size: 10.5px;
-  color: #81858c;
-}
-
 .model-option-alias {
   margin-left: 6px;
   padding: 0 4px;
@@ -2248,11 +2243,6 @@ summary:focus-visible {
   padding: 5px 9px 6px;
   color: var(--text-3);
   font-size: 11.5px;
-}
-
-.model-effort-head span:last-child {
-  font-size: 10.5px;
-  color: #81858c;
 }
 
 .model-effort-slider {

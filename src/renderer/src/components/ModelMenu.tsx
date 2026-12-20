@@ -144,7 +144,6 @@ export function ModelMenu({
         <div className="model-popover" role="menu" aria-label="选择模型">
           <div className="model-popover-head">
             <span>模型</span>
-            <span>来自本机 Claude Code 配置</span>
           </div>
           {models.map((model) => {
             const isActive = active?.value === model.value
@@ -181,7 +180,6 @@ export function ModelMenu({
             <div className="model-effort-section" role="group" aria-label="推理等级">
               <div className="model-effort-head">
                 <span>推理等级</span>
-                <span>来自本机 Claude Code</span>
               </div>
               <div className="model-effort-slider">
                 <input
