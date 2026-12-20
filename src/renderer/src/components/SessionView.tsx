@@ -131,8 +131,8 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
           type="button"
           className="icon-button"
           onClick={() => setRailOpen((value) => !value)}
-          title={railOpen ? '隐藏会话详情' : '显示会话详情'}
-          aria-label={railOpen ? '隐藏会话详情' : '显示会话详情'}
+          title={railOpen ? '隐藏侧边栏' : '显示侧边栏'}
+          aria-label={railOpen ? '隐藏侧边栏' : '显示侧边栏'}
         >
           {railOpen ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
         </button>

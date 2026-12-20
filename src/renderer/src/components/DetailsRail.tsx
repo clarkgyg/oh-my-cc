@@ -22,7 +22,7 @@ export function DetailsRail({
   )
 
   return (
-    <aside className="details-rail" aria-label="会话详情">
+    <aside className="details-rail" aria-label="侧边栏">
       <section className="rail-card">
         <div className="rail-title">
           <span>变更</span>
