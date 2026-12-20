@@ -460,7 +460,8 @@ summary:focus-visible {
 }
 
 .session-title {
-  display: block;
+  flex: 1;
+  min-width: 0;
   font-size: 13px;
   line-height: 1.4;
   color: var(--text);
@@ -469,13 +470,46 @@ summary:focus-visible {
   white-space: nowrap;
 }
 
+.session-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
 .session-meta {
-  display: block;
+  flex: 0 0 auto;
+  margin-left: auto;
   font-size: 11px;
   color: var(--text-3);
+  text-align: right;
+  line-height: 1.4;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.session-branch {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: 10.5px;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.session-branch > svg {
+  flex-shrink: 0;
+}
+
+.session-branch-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .status-text-running {

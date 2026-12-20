@@ -3,6 +3,7 @@ import {
   Archive,
   Folder,
   FolderOpen,
+  GitBranch,
   LoaderCircle,
   MoreHorizontal,
   Pencil,
@@ -258,34 +259,46 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
                       )}
                     </span>
                     <span className="session-text">
-                      {editing ? (
-                        <input
-                          className="rename-input"
-                          autoFocus
-                          value={editValue}
-                          onClick={(event) => event.stopPropagation()}
-                          onChange={(event) => setEditValue(event.target.value)}
-                          onBlur={() => void commitRename(session)}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter') {
-                              event.preventDefault()
-                              void commitRename(session)
-                            } else if (event.key === 'Escape') {
-                              setEditingId(null)
-                            }
-                          }}
-                          aria-label="会话标题"
-                        />
-                      ) : (
-                        <span className="session-title">{session.title}</span>
-                      )}
-                      <span className="session-meta">
-                        {session.status !== 'idle' ? (
-                          <span className={`status-text status-text-${session.status}`}>{STATUS_TEXT[session.status]}</span>
+                      <span className="session-title-row">
+                        {editing ? (
+                          <input
+                            className="rename-input"
+                            autoFocus
+                            value={editValue}
+                            onClick={(event) => event.stopPropagation()}
+                            onChange={(event) => setEditValue(event.target.value)}
+                            onBlur={() => void commitRename(session)}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter') {
+                                event.preventDefault()
+                                void commitRename(session)
+                              } else if (event.key === 'Escape') {
+                                setEditingId(null)
+                              }
+                            }}
+                            aria-label="会话标题"
+                          />
                         ) : (
-                          <span>{relativeTime(session.updatedAt)}</span>
+                          <span className="session-title">{session.title}</span>
+                        )}
+                        {!editing && (
+                          <span className="session-meta">
+                            {session.status !== 'idle' ? (
+                              <span className={`status-text status-text-${session.status}`}>
+                                {STATUS_TEXT[session.status]}
+                              </span>
+                            ) : (
+                              <span>{relativeTime(session.updatedAt)}</span>
+                            )}
+                          </span>
                         )}
                       </span>
+                      {session.gitBranch && (
+                        <span className="session-branch" title={`Git 分支：${session.gitBranch}`}>
+                          <GitBranch size={11} aria-hidden="true" />
+                          <span className="session-branch-name">{session.gitBranch}</span>
+                        </span>
+                      )}
                     </span>
                   </button>
 
