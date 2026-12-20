@@ -1,22 +1,22 @@
 :root {
-  color-scheme: dark;
-  --bg: #171614;
-  --bg-sidebar: #1a1916;
-  --bg-elev: #211f1b;
-  --bg-elev-2: #2a2621;
-  --border: #302b25;
-  --border-soft: #292520;
-  --text: #ece7df;
-  --text-2: #b9b1a6;
-  --text-3: #877e73;
-  --accent: #d97757;
-  --accent-strong: #e88f6f;
-  --accent-soft: rgba(217, 119, 87, 0.12);
-  --green: #8fbc97;
-  --red: #e06c65;
-  --amber: #e0a458;
-  --font-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
-  --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, "Microsoft YaHei UI", monospace;
+  color-scheme: light;
+  --bg: #ffffff;
+  --bg-sidebar: #f9fafb;
+  --bg-elev: #ffffff;
+  --bg-elev-2: #f1f3f5;
+  --border: #e5e7eb;
+  --border-soft: #e9ecf0;
+  --text: #0f1115;
+  --text-2: #43454a;
+  --text-3: #81858c;
+  --accent: #4176e6;
+  --accent-strong: #2f62d0;
+  --accent-soft: rgba(65, 118, 230, 0.1);
+  --green: #16a34a;
+  --red: #dc2626;
+  --amber: #d97706;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-mono: "SF Mono", "JetBrains Mono", "Fira Code", Consolas, "Liberation Mono", Menlo, Courier, "PingFang SC", "Microsoft YaHei";
 }
 
 * {
@@ -60,17 +60,17 @@ button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 summary:focus-visible {
-  outline: 2px solid rgba(217, 119, 87, 0.7);
+  outline: 2px solid rgba(65,118,230,0.7);
   outline-offset: 2px;
 }
 
 ::selection {
-  background: rgba(217, 119, 87, 0.35);
+  background: rgba(65,118,230,0.25);
 }
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: #4a433a transparent;
+  scrollbar-color: #d1d5db transparent;
 }
 
 ::-webkit-scrollbar {
@@ -79,14 +79,14 @@ summary:focus-visible {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #403a33;
+  background: #d1d5db;
   border-radius: 10px;
   border: 3px solid transparent;
   background-clip: content-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #5a5146;
+  background: #9ca3af;
   background-clip: content-box;
 }
 
@@ -144,7 +144,7 @@ summary:focus-visible {
   display: flex;
   flex-direction: column;
   background:
-    radial-gradient(1100px 520px at 55% -10%, rgba(217, 119, 87, 0.07), transparent 62%),
+    radial-gradient(1100px 520px at 55% -10%, rgba(65,118,230,0.07), transparent 62%),
     var(--bg);
 }
 
@@ -169,8 +169,8 @@ summary:focus-visible {
   border-radius: 14px;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, #d97757, #b85c3f);
-  color: #1b1410;
+  background: linear-gradient(135deg, #4176e6, #2f62d0);
+  color: #ffffff;
   font-weight: 800;
   letter-spacing: -0.03em;
 }
@@ -184,7 +184,7 @@ summary:focus-visible {
   max-width: 580px;
   margin: 0;
   text-align: center;
-  color: #e7b3ae;
+  color: #b42318;
   white-space: pre-wrap;
   line-height: 1.6;
 }
@@ -210,7 +210,7 @@ summary:focus-visible {
   flex-direction: column;
   padding: 16px 10px 10px;
   border-right: 1px solid var(--border);
-  background: linear-gradient(180deg, #1c1b18 0%, #191815 100%);
+  background: linear-gradient(180deg, #f9fafb 0%, #f3f5f7 100%);
 }
 
 .brand {
@@ -227,12 +227,12 @@ summary:focus-visible {
   border-radius: 9px;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, #d97757, #b85c3f);
-  color: #1b1410;
+  background: linear-gradient(135deg, #4176e6, #2f62d0);
+  color: #ffffff;
   font-size: 11px;
   font-weight: 800;
   letter-spacing: -0.04em;
-  box-shadow: 0 4px 14px rgba(217, 119, 87, 0.18);
+  box-shadow: 0 4px 14px rgba(65,118,230,0.18);
 }
 
 .brand-text {
@@ -243,7 +243,7 @@ summary:focus-visible {
   font-size: 14px;
   font-weight: 650;
   letter-spacing: -0.01em;
-  color: #f0ebe3;
+  color: #0f1115;
   line-height: 1.25;
 }
 
@@ -262,8 +262,8 @@ summary:focus-visible {
   padding: 9px 11px;
   margin-bottom: 11px;
   border-radius: 10px;
-  border: 1px solid #39332c;
-  background: #23201c;
+  border: 1px solid #e2e6ec;
+  background: #ffffff;
   color: var(--text);
   font-size: 13.5px;
   text-align: left;
@@ -271,14 +271,14 @@ summary:focus-visible {
 }
 
 .new-session-button:hover {
-  background: #2a2621;
-  border-color: #4a4036;
+  background: #f1f3f5;
+  border-color: #c9d3e3;
 }
 
 .new-session-button.is-active {
   background: var(--accent-soft);
-  border-color: rgba(217, 119, 87, 0.35);
-  color: #f2d5c6;
+  border-color: rgba(65,118,230,0.25);
+  color: #1d4ed8;
 }
 
 .sidebar-search {
@@ -287,9 +287,9 @@ summary:focus-visible {
   gap: 7px;
   padding: 7px 9px;
   margin-bottom: 6px;
-  border: 1px solid #2d2822;
+  border: 1px solid #e5e7eb;
   border-radius: 9px;
-  background: #151411;
+  background: #ffffff;
   color: var(--text-3);
 }
 
@@ -319,7 +319,7 @@ summary:focus-visible {
 
 .search-clear:hover {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(15,23,42,0.06);
 }
 
 .workspace-heading {
@@ -403,12 +403,12 @@ summary:focus-visible {
 }
 
 .session-item:hover {
-  background: rgba(255, 255, 255, 0.032);
+  background: rgba(15,23,42,0.032);
 }
 
 .session-item.is-active {
-  background: #28241f;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.035);
+  background: #ebeef2;
+  box-shadow: inset 0 0 0 1px rgba(15,23,42,0.035);
 }
 
 .session-main {
@@ -441,17 +441,17 @@ summary:focus-visible {
 }
 
 .session-state-dot.is-read {
-  background: #5f584f;
+  background: #9ca3af;
 }
 
 .session-state-dot.is-unread {
-  background: #62c98a;
-  box-shadow: 0 0 0 3px rgba(98, 201, 138, 0.14);
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34,197,94,0.14);
 }
 
 .session-state-dot.is-error {
   background: var(--red);
-  box-shadow: 0 0 0 3px rgba(224, 108, 101, 0.12);
+  box-shadow: 0 0 0 3px rgba(239,68,68,0.12);
 }
 
 .session-state-spinner {
@@ -539,9 +539,9 @@ summary:focus-visible {
   width: 100%;
   padding: 1px 4px;
   margin: -1px 0 1px -5px;
-  border: 1px solid #5a4a3d;
+  border: 1px solid #9db8ee;
   border-radius: 5px;
-  background: #171512;
+  background: #ffffff;
   color: var(--text);
   font-size: 13px;
   outline: none;
@@ -569,7 +569,7 @@ summary:focus-visible {
 }
 
 .session-more:hover {
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(15,23,42,0.07);
   color: var(--text);
 }
 
@@ -586,10 +586,10 @@ summary:focus-visible {
   z-index: 46;
   min-width: 136px;
   padding: 4px;
-  border: 1px solid #3d372f;
+  border: 1px solid #dfe3e9;
   border-radius: 10px;
-  background: #26231f;
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+  background: #ffffff;
+  box-shadow: 0 14px 40px rgba(0,0,0,0.26);
 }
 
 .session-menu button {
@@ -607,23 +607,23 @@ summary:focus-visible {
 }
 
 .session-menu button:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(15,23,42,0.06);
   color: var(--text);
 }
 
 .session-menu .menu-separator {
   height: 1px;
   margin: 4px 4px;
-  background: #3a332c;
+  background: #e6eaf0;
 }
 
 .session-menu button.danger-menu-item {
-  color: #e3a29c;
+  color: #b91c1c;
 }
 
 .session-menu button.danger-menu-item:hover {
-  background: rgba(224, 108, 101, 0.08);
-  color: #f0b7b1;
+  background: rgba(239,68,68,0.08);
+  color: #b91c1c;
 }
 
 .sidebar-footer {
@@ -650,7 +650,7 @@ summary:focus-visible {
 }
 
 .sidebar-foot-button:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(15,23,42,0.04);
   color: var(--text);
 }
 
@@ -684,14 +684,14 @@ summary:focus-visible {
   display: grid;
   place-items: center;
   border-radius: 16px;
-  border: 1px solid rgba(217, 119, 87, 0.25);
-  background: linear-gradient(135deg, rgba(217, 119, 87, 0.22), rgba(217, 119, 87, 0.06));
-  color: #f1c3ad;
+  border: 1px solid rgba(65,118,230,0.25);
+  background: linear-gradient(135deg, rgba(65,118,230,0.22), rgba(65,118,230,0.06));
+  color: #2563eb;
 }
 
 .new-session-hero h1 {
   margin: 0 0 10px;
-  color: #f0ebe3;
+  color: #0f1115;
   font-size: 28px;
   font-weight: 600;
   line-height: 1.25;
@@ -708,10 +708,10 @@ summary:focus-visible {
   width: min(780px, 100%);
   margin-bottom: 16px;
   padding: 10px 13px;
-  border: 1px solid rgba(224, 164, 88, 0.28);
+  border: 1px solid rgba(217,119,6,0.28);
   border-radius: 10px;
-  background: rgba(224, 164, 88, 0.08);
-  color: #e6c08e;
+  background: rgba(217,119,6,0.08);
+  color: #b45309;
   font-size: 12.5px;
   line-height: 1.55;
 }
@@ -731,7 +731,7 @@ summary:focus-visible {
 }
 
 .dot-separator {
-  color: #5f584f;
+  color: #9ca3af;
 }
 
 /* ---------- composer ---------- */
@@ -750,15 +750,15 @@ summary:focus-visible {
 .composer {
   position: relative;
   padding: 12px 12px 9px;
-  border: 1px solid #3a342d;
+  border: 1px solid #dfe3e9;
   border-radius: 16px;
-  background: #211f1b;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
+  background: #ffffff;
+  box-shadow: 0 12px 40px rgba(15,23,42,0.10);
   transition: border-color 0.15s;
 }
 
 .composer:focus-within {
-  border-color: #5a4a3d;
+  border-color: #9db8ee;
 }
 
 .composer.is-large {
@@ -775,10 +775,10 @@ summary:focus-visible {
   max-height: 340px;
   overflow-y: auto;
   padding: 6px;
-  border: 1px solid #3d372f;
+  border: 1px solid #dfe3e9;
   border-radius: 14px;
-  background: #211f1c;
-  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
+  background: #ffffff;
+  box-shadow: 0 18px 60px rgba(0,0,0,0.32);
 }
 
 .assist-head {
@@ -800,7 +800,7 @@ summary:focus-visible {
 
 .assist-hint {
   flex-shrink: 0;
-  color: #6e665c;
+  color: #81858c;
   font-size: 11px;
   white-space: nowrap;
 }
@@ -828,8 +828,8 @@ summary:focus-visible {
 
 .assist-row:hover,
 .assist-row.is-active {
-  background: #2a2621;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.035);
+  background: #f1f3f5;
+  box-shadow: inset 0 0 0 1px rgba(15,23,42,0.035);
 }
 
 .assist-icon {
@@ -873,7 +873,7 @@ summary:focus-visible {
 
 .assist-command-name {
   flex-shrink: 0;
-  color: #f0e3d8;
+  color: #1f2328;
   font-family: var(--font-mono);
   font-size: 12.5px;
   font-weight: 600;
@@ -920,9 +920,9 @@ summary:focus-visible {
   min-width: 0;
   max-width: 232px;
   padding: 4px 5px 4px 4px;
-  border: 1px solid #3a342d;
+  border: 1px solid #dfe3e9;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.035);
+  background: rgba(15,23,42,0.035);
 }
 
 .attachment-chip-thumb,
@@ -935,19 +935,19 @@ summary:focus-visible {
 
 .attachment-chip-thumb {
   object-fit: cover;
-  background: #161512;
+  background: #f9fafb;
 }
 
 .attachment-chip-icon {
   display: grid;
   place-items: center;
-  background: rgba(217, 119, 87, 0.1);
-  color: #e8b39a;
+  background: rgba(65,118,230,0.1);
+  color: #2563eb;
 }
 
 .attachment-chip-icon.kind-file,
 .attachment-chip-icon.kind-pdf {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(15,23,42,0.05);
   color: var(--text-2);
 }
 
@@ -989,7 +989,7 @@ summary:focus-visible {
 }
 
 .attachment-chip-remove:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(15,23,42,0.08);
   color: var(--text);
 }
 
@@ -1050,15 +1050,15 @@ summary:focus-visible {
   width: 30px;
   height: 30px;
   padding: 0;
-  border: 1px solid #433b32;
+  border: 1px solid #d9dee6;
   border-radius: 9px;
-  background: #2b2722;
+  background: #eef1f5;
   color: var(--text-2);
   transition: background 0.15s, color 0.15s, opacity 0.15s;
 }
 
 .attach-button:hover:not(:disabled) {
-  background: #3a332b;
+  background: #e9edf2;
   color: var(--text);
 }
 
@@ -1074,7 +1074,7 @@ summary:focus-visible {
   border: 1px solid transparent;
   border-radius: 9px;
   background: var(--accent);
-  color: #1d1410;
+  color: #ffffff;
   transition: background 0.15s, opacity 0.15s;
 }
 
@@ -1091,14 +1091,14 @@ summary:focus-visible {
   place-items: center;
   width: 30px;
   height: 30px;
-  border: 1px solid #433b32;
+  border: 1px solid #d9dee6;
   border-radius: 9px;
-  background: #2b2722;
+  background: #eef1f5;
   color: var(--text);
 }
 
 .stop-button:hover {
-  background: #3a332b;
+  background: #e9edf2;
 }
 
 .pill-button {
@@ -1107,15 +1107,15 @@ summary:focus-visible {
   gap: 6px;
   max-width: 260px;
   padding: 5px 9px;
-  border: 1px solid #3a332c;
+  border: 1px solid #e6eaf0;
   border-radius: 8px;
-  background: #2a2621;
+  background: #f1f3f5;
   color: var(--text-2);
   font-size: 12.5px;
 }
 
 .pill-button:hover {
-  background: #312c26;
+  background: #f1f3f5;
   color: var(--text);
 }
 
@@ -1130,8 +1130,8 @@ summary:focus-visible {
 }
 
 .folder-button.is-open {
-  background: #312c26;
-  border-color: #4a4036;
+  background: #f1f3f5;
+  border-color: #c9d3e3;
   color: var(--text);
 }
 
@@ -1142,10 +1142,10 @@ summary:focus-visible {
   z-index: 60;
   width: 330px;
   padding: 8px;
-  border: 1px solid #3d372f;
+  border: 1px solid #dfe3e9;
   border-radius: 14px;
-  background: #211f1c;
-  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
+  background: #ffffff;
+  box-shadow: 0 18px 60px rgba(0,0,0,0.32);
 }
 
 .workspace-search {
@@ -1154,9 +1154,9 @@ summary:focus-visible {
   gap: 7px;
   margin: 2px 2px 6px;
   padding: 6px 8px;
-  border: 1px solid #332e28;
+  border: 1px solid #e5e7eb;
   border-radius: 8px;
-  background: #171614;
+  background: #ffffff;
   color: var(--text-3);
 }
 
@@ -1197,7 +1197,7 @@ summary:focus-visible {
 
 .workspace-option:hover,
 .workspace-option.is-active {
-  background: #2a2621;
+  background: #f1f3f5;
   color: var(--text);
 }
 
@@ -1219,7 +1219,7 @@ summary:focus-visible {
 }
 
 .workspace-name {
-  color: #e9e2d8;
+  color: #0f1115;
   font-size: 12.8px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1244,7 +1244,7 @@ summary:focus-visible {
 .workspace-divider {
   height: 1px;
   margin: 6px 4px;
-  background: #3a332c;
+  background: #e6eaf0;
 }
 
 .workspace-add {
@@ -1262,7 +1262,7 @@ summary:focus-visible {
 }
 
 .workspace-add:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(15,23,42,0.05);
   color: var(--text);
 }
 
@@ -1288,7 +1288,7 @@ summary:focus-visible {
 }
 
 .mode-trigger:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.045);
+  background: rgba(15,23,42,0.045);
   color: var(--text);
 }
 
@@ -1317,10 +1317,10 @@ summary:focus-visible {
   z-index: 60;
   width: 304px;
   padding: 6px;
-  border: 1px solid #3d372f;
+  border: 1px solid #dfe3e9;
   border-radius: 14px;
-  background: #211f1c;
-  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
+  background: #ffffff;
+  box-shadow: 0 18px 60px rgba(0,0,0,0.32);
 }
 
 .mode-popover-head {
@@ -1334,9 +1334,9 @@ summary:focus-visible {
 
 .mode-shortcut {
   padding: 1px 6px;
-  border: 1px solid #38322b;
+  border: 1px solid #e3e7ed;
   border-radius: 6px;
-  background: #1a1916;
+  background: #f9fafb;
   color: var(--text-3);
   font-size: 10.5px;
 }
@@ -1355,12 +1355,12 @@ summary:focus-visible {
 }
 
 .mode-option:hover:not(:disabled) {
-  background: #2a2621;
+  background: #f1f3f5;
 }
 
 .mode-option.is-active {
-  background: #2a2621;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.035);
+  background: #f1f3f5;
+  box-shadow: inset 0 0 0 1px rgba(15,23,42,0.035);
 }
 
 .mode-option.is-disabled {
@@ -1389,7 +1389,7 @@ summary:focus-visible {
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #eee8df;
+  color: #0f1115;
   font-size: 13px;
   font-weight: 600;
 }
@@ -1402,9 +1402,9 @@ summary:focus-visible {
 
 .mode-lock {
   padding: 0 4px;
-  border: 1px solid rgba(224, 164, 88, 0.25);
+  border: 1px solid rgba(217,119,6,0.25);
   border-radius: 4px;
-  background: rgba(224, 164, 88, 0.08);
+  background: rgba(217,119,6,0.08);
   color: var(--amber);
   font-size: 10px;
   font-weight: 500;
@@ -1425,10 +1425,10 @@ summary:focus-visible {
   max-height: 350px;
   overflow-y: auto;
   padding: 6px;
-  border: 1px solid #3d372f;
+  border: 1px solid #dfe3e9;
   border-radius: 14px;
-  background: #211f1c;
-  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
+  background: #ffffff;
+  box-shadow: 0 18px 60px rgba(0,0,0,0.32);
 }
 
 .model-popover-head {
@@ -1443,15 +1443,15 @@ summary:focus-visible {
 
 .model-popover-head span:last-child {
   font-size: 10.5px;
-  color: #6f675d;
+  color: #81858c;
 }
 
 .model-option-alias {
   margin-left: 6px;
   padding: 0 4px;
-  border: 1px solid #3a342d;
+  border: 1px solid #dfe3e9;
   border-radius: 4px;
-  background: #1a1916;
+  background: #f9fafb;
   color: var(--text-3);
   font-family: var(--font-mono);
   font-size: 10px;
@@ -1472,7 +1472,7 @@ summary:focus-visible {
 
 .model-option:hover,
 .model-option.is-active {
-  background: #2a2621;
+  background: #f1f3f5;
 }
 
 .model-option-text {
@@ -1484,7 +1484,7 @@ summary:focus-visible {
 }
 
 .model-option-name {
-  color: #eee8df;
+  color: #0f1115;
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -1523,7 +1523,7 @@ summary:focus-visible {
 .session-heading {
   max-width: min(62vw, 720px);
   margin: 0;
-  color: #f0ebe3;
+  color: #0f1115;
   font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -1548,9 +1548,9 @@ summary:focus-visible {
   gap: 5px;
   max-width: 280px;
   padding: 2px 7px;
-  border: 1px solid #322d27;
+  border: 1px solid #e5e7eb;
   border-radius: 7px;
-  background: #1e1c18;
+  background: #f9fafb;
   color: var(--text-2);
   font-size: 11.5px;
   overflow: hidden;
@@ -1559,7 +1559,7 @@ summary:focus-visible {
 }
 
 .path-chip:hover {
-  border-color: #4a4036;
+  border-color: #c9d3e3;
   color: var(--text);
 }
 
@@ -1596,7 +1596,7 @@ summary:focus-visible {
 }
 
 .icon-button:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(15,23,42,0.05);
   color: var(--text);
 }
 
@@ -1651,10 +1651,10 @@ summary:focus-visible {
 .user-bubble {
   max-width: 82%;
   padding: 9px 13px;
-  border: 1px solid #3b332b;
+  border: 1px solid #e2e6ec;
   border-radius: 16px 16px 5px 16px;
-  background: #2b2621;
-  color: #f1ece4;
+  background: #f1f3f5;
+  color: #0f1115;
   font-size: 13.8px;
   line-height: 1.55;
   white-space: pre-wrap;
@@ -1678,17 +1678,17 @@ summary:focus-visible {
   gap: 5px;
   max-width: 220px;
   padding: 3px 7px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(15,23,42,0.09);
   border-radius: 7px;
-  background: rgba(0, 0, 0, 0.16);
-  color: #e6d6c8;
+  background: rgba(15,23,42,0.06);
+  color: #1f2937;
   font-size: 11.5px;
   line-height: 1.3;
 }
 
 .user-attachment > svg {
   flex-shrink: 0;
-  color: #e0ad95;
+  color: #2563eb;
 }
 
 .user-attachment.kind-file > svg {
@@ -1715,10 +1715,10 @@ summary:focus-visible {
   margin-top: 2px;
   display: grid;
   place-items: center;
-  border: 1px solid rgba(217, 119, 87, 0.18);
+  border: 1px solid rgba(65,118,230,0.18);
   border-radius: 8px;
-  background: linear-gradient(135deg, rgba(217, 119, 87, 0.22), rgba(217, 119, 87, 0.05));
-  color: #f0b79c;
+  background: linear-gradient(135deg, rgba(65,118,230,0.22), rgba(65,118,230,0.05));
+  color: #2563eb;
 }
 
 .assistant-content {
@@ -1742,7 +1742,7 @@ summary:focus-visible {
 
 .thinking-block {
   padding-left: 11px;
-  border-left: 2px solid #3b342c;
+  border-left: 2px solid #d5dae2;
   color: var(--text-3);
   font-size: 12.5px;
 }
@@ -1767,12 +1767,12 @@ summary:focus-visible {
 
 .thinking-size {
   margin-left: 2px;
-  color: #6e665c;
+  color: #81858c;
 }
 
 .thinking-text {
   padding: 8px 0 2px;
-  color: #9a9186;
+  color: #6b7280;
   font-size: 12.5px;
   line-height: 1.6;
   white-space: pre-wrap;
@@ -1817,17 +1817,17 @@ summary:focus-visible {
 }
 
 .result-row svg {
-  color: #7f9f84;
+  color: #16a34a;
 }
 
 .error-card {
   display: flex;
   gap: 10px;
   padding: 11px 13px;
-  border: 1px solid rgba(224, 108, 101, 0.3);
+  border: 1px solid rgba(239,68,68,0.3);
   border-radius: 11px;
-  background: rgba(224, 108, 101, 0.07);
-  color: #e7b3ae;
+  background: rgba(239,68,68,0.07);
+  color: #b42318;
   font-size: 13px;
 }
 
@@ -1838,7 +1838,7 @@ summary:focus-visible {
 
 .error-title {
   margin-bottom: 2px;
-  color: #f0c4bf;
+  color: #b91c1c;
   font-weight: 600;
 }
 
@@ -1860,13 +1860,13 @@ summary:focus-visible {
 
 .tool-card {
   overflow: hidden;
-  border: 1px solid #322d27;
+  border: 1px solid #e5e7eb;
   border-radius: 11px;
-  background: rgba(31, 29, 26, 0.7);
+  background: rgba(255,255,255,0.96);
 }
 
 .tool-card.status-error {
-  border-color: rgba(224, 108, 101, 0.3);
+  border-color: rgba(239,68,68,0.3);
 }
 
 .tool-head {
@@ -1883,19 +1883,19 @@ summary:focus-visible {
 }
 
 .tool-head:hover {
-  background: rgba(255, 255, 255, 0.028);
+  background: rgba(15,23,42,0.028);
 }
 
 .tool-chevron {
   flex-shrink: 0;
   display: flex;
-  color: #6c645a;
+  color: #8b9199;
 }
 
 .tool-icon {
   flex-shrink: 0;
   display: flex;
-  color: #a69b8e;
+  color: #6b7280;
 }
 
 .tool-title {
@@ -1909,7 +1909,7 @@ summary:focus-visible {
 
 .tool-name {
   flex-shrink: 0;
-  color: #ded7cd;
+  color: #1f2328;
   font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
@@ -1927,14 +1927,14 @@ summary:focus-visible {
 
 .tool-elapsed {
   flex-shrink: 0;
-  color: #6f675d;
+  color: #81858c;
   font-size: 11px;
 }
 
 .tool-status {
   flex-shrink: 0;
   display: flex;
-  color: #7f9f84;
+  color: #16a34a;
 }
 
 .tool-card.status-running .tool-status {
@@ -1950,7 +1950,7 @@ summary:focus-visible {
   flex-direction: column;
   gap: 10px;
   padding: 10px 11px 11px;
-  border-top: 1px solid #2c2823;
+  border-top: 1px solid #e7eaee;
 }
 
 .tool-subnote {
@@ -1984,10 +1984,10 @@ summary:focus-visible {
   max-height: 360px;
   overflow: auto;
   padding: 10px 11px;
-  border: 1px solid #2b2722;
+  border: 1px solid #eef1f5;
   border-radius: 9px;
-  background: #151412;
-  color: #d6cfc5;
+  background: #f9fafb;
+  color: #1f2328;
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.55;
@@ -1996,8 +1996,8 @@ summary:focus-visible {
 }
 
 .tool-output.is-error {
-  border-color: rgba(224, 108, 101, 0.25);
-  color: #e2b4ae;
+  border-color: rgba(239,68,68,0.25);
+  color: #b91c1c;
 }
 
 .ansi-output span {
@@ -2007,7 +2007,7 @@ summary:focus-visible {
 /* ---------- markdown & code ---------- */
 
 .markdown-body {
-  color: #e9e3da;
+  color: #1f2328;
   font-size: 14px;
   line-height: 1.68;
   word-break: break-word;
@@ -2031,7 +2031,7 @@ summary:focus-visible {
 .markdown-body h3,
 .markdown-body h4 {
   margin: 16px 0 8px;
-  color: #f1ece4;
+  color: #0f1115;
   font-weight: 600;
   line-height: 1.35;
 }
@@ -2071,7 +2071,7 @@ summary:focus-visible {
 .markdown-body blockquote {
   margin: 10px 0;
   padding: 2px 0 2px 12px;
-  border-left: 2px solid rgba(217, 119, 87, 0.45);
+  border-left: 2px solid rgba(65,118,230,0.45);
   color: var(--text-2);
 }
 
@@ -2083,10 +2083,10 @@ summary:focus-visible {
 
 .inline-code {
   padding: 1px 5px;
-  border: 1px solid #38322b;
+  border: 1px solid #e3e7ed;
   border-radius: 5px;
-  background: #2b2722;
-  color: #ecd3c4;
+  background: #eef1f5;
+  color: #1d4ed8;
   font-family: var(--font-mono);
   font-size: 0.88em;
 }
@@ -2108,21 +2108,21 @@ summary:focus-visible {
 .markdown-body th,
 .markdown-body td {
   padding: 5px 9px;
-  border: 1px solid #39332c;
+  border: 1px solid #e2e6ec;
   text-align: left;
 }
 
 .markdown-body th {
-  background: #26221e;
-  color: #e7e0d6;
+  background: #f9fafb;
+  color: #0f1115;
 }
 
 .code-block {
   margin: 10px 0;
   overflow: hidden;
-  border: 1px solid #302b25;
+  border: 1px solid #e5e7eb;
   border-radius: 11px;
-  background: #151412;
+  background: #f9fafb;
 }
 
 .code-block.is-compact {
@@ -2134,7 +2134,7 @@ summary:focus-visible {
   align-items: center;
   justify-content: space-between;
   padding: 5px 9px 5px 11px;
-  border-bottom: 1px solid #28241f;
+  border-bottom: 1px solid #ebeef2;
   color: var(--text-3);
   font-family: var(--font-mono);
   font-size: 10.5px;
@@ -2153,7 +2153,7 @@ summary:focus-visible {
 }
 
 .icon-text-button:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(15,23,42,0.05);
   color: var(--text);
 }
 
@@ -2191,14 +2191,14 @@ summary:focus-visible {
   gap: 11px;
   padding: 16px 12px 24px;
   border-left: 1px solid var(--border-soft);
-  background: rgba(24, 23, 20, 0.55);
+  background: rgba(249,250,251,1);
 }
 
 .rail-card {
   padding: 11px 12px;
-  border: 1px solid #2d2924;
+  border: 1px solid #e8ebef;
   border-radius: 12px;
-  background: rgba(31, 29, 26, 0.55);
+  background: rgba(255,255,255,0.86);
 }
 
 .rail-title {
@@ -2207,7 +2207,7 @@ summary:focus-visible {
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 8px;
-  color: #ded7cd;
+  color: #1f2328;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.01em;
@@ -2227,7 +2227,7 @@ summary:focus-visible {
 }
 
 .removed {
-  color: #de8a84;
+  color: #dc2626;
 }
 
 .rail-row {
@@ -2265,7 +2265,7 @@ summary:focus-visible {
   padding: 0;
   border: 0;
   background: transparent;
-  color: #e0b29b;
+  color: #2563eb;
   font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2315,7 +2315,7 @@ summary:focus-visible {
 }
 
 .change-row:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(15,23,42,0.04);
   color: var(--text);
 }
 
@@ -2387,15 +2387,15 @@ summary:focus-visible {
 
 .permission-card {
   padding: 13px 14px 10px;
-  border: 1px solid rgba(217, 119, 87, 0.38);
+  border: 1px solid rgba(65,118,230,0.38);
   border-radius: 14px;
-  background: linear-gradient(180deg, rgba(48, 37, 30, 0.92), rgba(33, 29, 25, 0.96));
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.25);
+  background: linear-gradient(180deg, rgba(255,255,255,0.98), rgba(246,249,255,0.98));
+  box-shadow: 0 12px 36px rgba(15,23,42,0.12);
 }
 
 .permission-card.is-plan {
-  border-color: rgba(157, 151, 226, 0.35);
-  background: linear-gradient(180deg, rgba(36, 34, 48, 0.92), rgba(28, 27, 34, 0.96));
+  border-color: rgba(124,58,237,0.3);
+  background: linear-gradient(180deg, rgba(250,247,255,0.98), rgba(245,240,255,0.98));
 }
 
 .permission-head {
@@ -2411,13 +2411,13 @@ summary:focus-visible {
   display: grid;
   place-items: center;
   border-radius: 9px;
-  background: rgba(217, 119, 87, 0.14);
-  color: #f0b79c;
+  background: rgba(65,118,230,0.14);
+  color: #2563eb;
 }
 
 .permission-card.is-plan .permission-icon {
-  background: rgba(140, 134, 214, 0.15);
-  color: #c3bfee;
+  background: rgba(124,58,237,0.1);
+  color: #6d28d9;
 }
 
 .permission-heading {
@@ -2426,7 +2426,7 @@ summary:focus-visible {
 }
 
 .permission-title {
-  color: #f2eae0;
+  color: #0f1115;
   font-size: 13.5px;
   font-weight: 600;
   line-height: 1.4;
@@ -2445,10 +2445,10 @@ summary:focus-visible {
   gap: 6px;
   margin-top: 9px;
   padding: 7px 9px;
-  border: 1px solid rgba(224, 164, 88, 0.22);
+  border: 1px solid rgba(217,119,6,0.22);
   border-radius: 8px;
-  background: rgba(224, 164, 88, 0.09);
-  color: #e3c193;
+  background: rgba(217,119,6,0.09);
+  color: #92400e;
   font-size: 11.5px;
 }
 
@@ -2464,9 +2464,9 @@ summary:focus-visible {
   max-height: 330px;
   overflow: auto;
   padding: 11px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(15,23,42,0.05);
   border-radius: 10px;
-  background: rgba(16, 15, 20, 0.35);
+  background: rgba(15,23,42,0.035);
 }
 
 .permission-meta-line {
@@ -2510,7 +2510,7 @@ summary:focus-visible {
   border: 1px solid transparent;
   border-radius: 8px;
   background: var(--accent);
-  color: #1e1511;
+  color: #ffffff;
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -2530,7 +2530,7 @@ summary:focus-visible {
 
 .ghost-button {
   padding: 5px 11px;
-  border: 1px solid #3d372f;
+  border: 1px solid #dfe3e9;
   border-radius: 8px;
   background: transparent;
   color: var(--text-2);
@@ -2538,7 +2538,7 @@ summary:focus-visible {
 }
 
 .ghost-button:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.045);
+  background: rgba(15,23,42,0.045);
   color: var(--text);
 }
 
@@ -2547,12 +2547,12 @@ summary:focus-visible {
 }
 
 .ghost-button.danger-text {
-  border-color: rgba(224, 108, 101, 0.22);
-  color: #e3a29c;
+  border-color: rgba(239,68,68,0.22);
+  color: #b91c1c;
 }
 
 .ghost-button.danger-text:hover:not(:disabled) {
-  background: rgba(224, 108, 101, 0.08);
+  background: rgba(239,68,68,0.08);
 }
 
 /* ---------- diff ---------- */
@@ -2561,7 +2561,7 @@ summary:focus-visible {
   position: fixed;
   inset: 0;
   z-index: 79;
-  background: rgba(0, 0, 0, 0.45);
+  background: rgba(0,0,0,0.26);
 }
 
 .diff-drawer {
@@ -2573,9 +2573,9 @@ summary:focus-visible {
   width: min(840px, 88vw);
   display: flex;
   flex-direction: column;
-  border-left: 1px solid #38322b;
-  background: #1b1916;
-  box-shadow: -24px 0 70px rgba(0, 0, 0, 0.5);
+  border-left: 1px solid #e3e7ed;
+  background: #ffffff;
+  box-shadow: -24px 0 70px rgba(0,0,0,0.26);
 }
 
 .diff-drawer-head {
@@ -2583,7 +2583,7 @@ summary:focus-visible {
   align-items: flex-start;
   justify-content: space-between;
   padding: 18px 18px 14px;
-  border-bottom: 1px solid #2c2823;
+  border-bottom: 1px solid #e7eaee;
 }
 
 .diff-drawer-head h2 {
@@ -2613,7 +2613,7 @@ summary:focus-visible {
   flex-direction: column;
   gap: 2px;
   padding: 10px 8px;
-  border-right: 1px solid #2c2823;
+  border-right: 1px solid #e7eaee;
 }
 
 .diff-file-button {
@@ -2623,11 +2623,11 @@ summary:focus-visible {
 }
 
 .diff-file-button:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(15,23,42,0.04);
 }
 
 .diff-file-button.is-active {
-  background: #2a2621;
+  background: #f1f3f5;
   color: var(--text);
 }
 
@@ -2656,7 +2656,7 @@ summary:focus-visible {
 
 .diff-drawer-foot {
   padding: 9px 18px;
-  border-top: 1px solid #2c2823;
+  border-top: 1px solid #e7eaee;
   color: var(--text-3);
   font-size: 11px;
 }
@@ -2664,9 +2664,9 @@ summary:focus-visible {
 .diff-view {
   min-width: 0;
   overflow: hidden;
-  border: 1px solid #302b25;
+  border: 1px solid #e5e7eb;
   border-radius: 11px;
-  background: #151412;
+  background: #f9fafb;
 }
 
 .diff-file-head {
@@ -2675,8 +2675,8 @@ summary:focus-visible {
   justify-content: space-between;
   gap: 10px;
   padding: 8px 11px;
-  border-bottom: 1px solid #2a2621;
-  background: #1e1b18;
+  border-bottom: 1px solid #f1f3f5;
+  background: #ffffff;
 }
 
 .diff-file-path {
@@ -2712,24 +2712,24 @@ summary:focus-visible {
 }
 
 .diff-line.add {
-  background: rgba(89, 150, 104, 0.14);
-  color: #b9d9be;
+  background: rgba(22,163,74,0.1);
+  color: #15803d;
 }
 
 .diff-line.del {
-  background: rgba(190, 80, 75, 0.13);
-  color: #e2b4ae;
+  background: rgba(220,38,38,0.08);
+  color: #b91c1c;
 }
 
 .diff-line.ctx {
-  color: #b8b0a5;
+  color: #6b7280;
 }
 
 .diff-line.hunk {
   padding-top: 3px;
   padding-bottom: 3px;
-  background: rgba(80, 110, 160, 0.08);
-  color: #8e9fbd;
+  background: rgba(65,118,230,0.06);
+  color: #475569;
 }
 
 .diff-line.meta {
@@ -2746,7 +2746,7 @@ summary:focus-visible {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(0, 0, 0, 0.55);
+  background: rgba(0,0,0,0.32);
   backdrop-filter: blur(4px);
 }
 
@@ -2755,10 +2755,10 @@ summary:focus-visible {
   max-height: 88vh;
   overflow: auto;
   padding: 20px;
-  border: 1px solid #3b352e;
+  border: 1px solid #dfe3e9;
   border-radius: 16px;
-  background: #201e1a;
-  box-shadow: 0 26px 90px rgba(0, 0, 0, 0.55);
+  background: #ffffff;
+  box-shadow: 0 26px 90px rgba(0,0,0,0.32);
 }
 
 .modal-card h2 {
@@ -2787,9 +2787,9 @@ summary:focus-visible {
   gap: 4px;
   margin-top: 10px;
   padding: 9px 10px;
-  border: 1px solid #342e28;
+  border: 1px solid #e2e5ea;
   border-radius: 9px;
-  background: rgba(0, 0, 0, 0.18);
+  background: rgba(15,23,42,0.04);
   color: var(--text-3);
   font-size: 11px;
 }
@@ -2808,8 +2808,8 @@ summary:focus-visible {
   display: grid;
   place-items: center;
   border-radius: 11px;
-  background: rgba(224, 108, 101, 0.12);
-  color: #ee9d96;
+  background: rgba(239,68,68,0.12);
+  color: #dc2626;
 }
 
 .modal-actions {
@@ -2823,14 +2823,14 @@ summary:focus-visible {
   padding: 6px 12px;
   border: 1px solid transparent;
   border-radius: 8px;
-  background: #b94b44;
+  background: #dc2626;
   color: #fff;
   font-size: 12.5px;
   font-weight: 600;
 }
 
 .danger-button:hover:not(:disabled) {
-  background: #c95850;
+  background: #b91c1c;
 }
 
 .danger-button:disabled {
@@ -2844,10 +2844,10 @@ summary:focus-visible {
 .inline-error {
   margin-top: 8px;
   padding: 8px 10px;
-  border: 1px solid rgba(224, 108, 101, 0.24);
+  border: 1px solid rgba(239,68,68,0.24);
   border-radius: 8px;
-  background: rgba(224, 108, 101, 0.08);
-  color: #e7b3ae;
+  background: rgba(239,68,68,0.08);
+  color: #b42318;
   font-size: 12px;
   line-height: 1.5;
 }
@@ -2875,8 +2875,8 @@ summary:focus-visible {
   flex-direction: column;
   gap: 2px;
   padding: 20px 10px 16px;
-  border-right: 1px solid #2c2823;
-  background: #1a1916;
+  border-right: 1px solid #e7eaee;
+  background: #f9fafb;
 }
 
 .settings-nav-title {
@@ -2906,13 +2906,13 @@ summary:focus-visible {
 }
 
 .settings-nav-item:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(15,23,42,0.04);
   color: var(--text);
 }
 
 .settings-nav-item.is-active {
-  background: rgba(217, 119, 87, 0.12);
-  color: #f2d5c6;
+  background: rgba(65,118,230,0.12);
+  color: #1d4ed8;
 }
 
 .settings-nav-item.is-active > svg {
@@ -2924,7 +2924,7 @@ summary:focus-visible {
   min-width: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(15,23,42,0.07);
   color: var(--text-2);
   font-size: 11px;
   line-height: 18px;
@@ -2945,7 +2945,7 @@ summary:focus-visible {
   align-items: flex-start;
   justify-content: space-between;
   padding: 20px 24px 14px;
-  border-bottom: 1px solid #2c2823;
+  border-bottom: 1px solid #e7eaee;
 }
 
 .settings-head h2 {
@@ -2965,7 +2965,7 @@ summary:focus-visible {
 
 .settings-section {
   padding-top: 16px;
-  border-top: 1px solid #2d2924;
+  border-top: 1px solid #e8ebef;
 }
 
 .settings-section:first-child {
@@ -2974,7 +2974,7 @@ summary:focus-visible {
 
 .settings-section h3 {
   margin: 0 0 8px;
-  color: #e8e1d7;
+  color: #0f1115;
   font-size: 13px;
   font-weight: 600;
 }
@@ -3008,7 +3008,7 @@ summary:focus-visible {
 }
 
 .archive-empty > svg {
-  color: #5f584f;
+  color: #9ca3af;
 }
 
 .archive-empty-hint {
@@ -3027,9 +3027,9 @@ summary:focus-visible {
   align-items: center;
   gap: 12px;
   padding: 11px 12px;
-  border: 1px solid #2e2a25;
+  border: 1px solid #e6e9ee;
   border-radius: 11px;
-  background: rgba(31, 29, 26, 0.55);
+  background: rgba(255,255,255,0.86);
 }
 
 .archive-row-icon {
@@ -3039,7 +3039,7 @@ summary:focus-visible {
   display: grid;
   place-items: center;
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(15,23,42,0.04);
   color: var(--text-2);
 }
 
@@ -3082,7 +3082,7 @@ summary:focus-visible {
   align-items: center;
   gap: 5px;
   padding: 5px 9px;
-  border: 1px solid #3a342d;
+  border: 1px solid #dfe3e9;
   border-radius: 7px;
   background: transparent;
   color: var(--text-2);
@@ -3091,7 +3091,7 @@ summary:focus-visible {
 }
 
 .archive-action:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(15,23,42,0.05);
   color: var(--text);
 }
 
@@ -3100,19 +3100,19 @@ summary:focus-visible {
 }
 
 .archive-action.is-restore:hover:not(:disabled) {
-  border-color: rgba(217, 119, 87, 0.4);
-  color: #f2d5c6;
+  border-color: rgba(65,118,230,0.4);
+  color: #1d4ed8;
 }
 
 .archive-action.is-delete {
-  border-color: rgba(224, 108, 101, 0.2);
-  color: #e3a29c;
+  border-color: rgba(239,68,68,0.2);
+  color: #b91c1c;
 }
 
 .archive-action.is-delete:hover:not(:disabled) {
-  border-color: rgba(224, 108, 101, 0.4);
-  background: rgba(224, 108, 101, 0.08);
-  color: #f0b7b1;
+  border-color: rgba(239,68,68,0.4);
+  background: rgba(239,68,68,0.08);
+  color: #b91c1c;
 }
 
 .setting-row {
@@ -3147,16 +3147,16 @@ summary:focus-visible {
 .text-input {
   width: 100%;
   padding: 7px 9px;
-  border: 1px solid #37312a;
+  border: 1px solid #d9dee6;
   border-radius: 8px;
   outline: none;
-  background: #171512;
+  background: #ffffff;
   color: var(--text);
   font-size: 12px;
 }
 
 .text-input:focus {
-  border-color: #5a4a3d;
+  border-color: #9db8ee;
 }
 
 .field-actions {
@@ -3210,24 +3210,24 @@ summary:focus-visible {
   align-items: flex-start;
   gap: 8px;
   padding: 9px 10px 9px 12px;
-  border: 1px solid #473a30;
+  border: 1px solid #4a4d52;
   border-radius: 10px;
-  background: #2a2520;
-  color: #ede5dc;
+  background: #353638;
+  color: #ffffff;
   font-size: 12.5px;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 12px 36px rgba(0,0,0,0.22);
 }
 
 .toast-error {
-  border-color: rgba(224, 108, 101, 0.4);
+  border-color: rgba(239,68,68,0.4);
 }
 
 .toast-error > svg {
-  color: #e08b84;
+  color: #fca5a5;
 }
 
 .toast-info > svg {
-  color: #c9b49d;
+  color: #d1d5db;
 }
 
 .toast-success > svg {

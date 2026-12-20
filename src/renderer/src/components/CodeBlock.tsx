@@ -43,7 +43,7 @@ export function CodeBlock({
     setHtml(null)
     const lang = normalizeLanguage(language)
     void import('shiki')
-      .then(({ codeToHtml }) => codeToHtml(cleanCode, { lang, theme: 'github-dark' }))
+        .then(({ codeToHtml }) => codeToHtml(cleanCode, { lang, theme: 'github-light' }))
       .then((result) => {
         if (alive) setHtml(result)
       })
