@@ -13,8 +13,10 @@ import {
   X,
 } from 'lucide-react'
 import type { SessionStatus, SessionSummary } from '@shared/types'
+import { mergeWorkspacePaths } from '@shared/workspaces'
 import { useAppStore } from '../store'
 import { basename, relativeTime } from '../lib/format'
+import { groupSessionsByWorkspace } from '../lib/workspaceGroups'
 
 const STATUS_TEXT: Record<SessionStatus, string> = {
   idle: '',
@@ -86,6 +88,8 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const renameSession = useAppStore((state) => state.renameSession)
   const archiveSession = useAppStore((state) => state.archiveSession)
   const deleteSession = useAppStore((state) => state.deleteSession)
+  const settingsWorkspaces = useAppStore((state) => state.settings.workspaces)
+  const settingsLastFolder = useAppStore((state) => state.settings.lastFolder)
 
   const [query, setQuery] = useState('')
   const [showArchived, setShowArchived] = useState(false)
@@ -96,6 +100,10 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const [deleting, setDeleting] = useState(false)
 
   const archivedCount = sessions.filter((session) => session.archived).length
+  const canonicalWorkspaces = useMemo(
+    () => mergeWorkspacePaths(settingsWorkspaces, settingsLastFolder ? [settingsLastFolder] : []),
+    [settingsWorkspaces, settingsLastFolder],
+  )
 
   const groups = useMemo(() => {
     const filtered = sessions.filter((session) => {
@@ -104,21 +112,8 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
       const needle = query.trim().toLowerCase()
       return session.title.toLowerCase().includes(needle) || session.cwd.toLowerCase().includes(needle)
     })
-    const byCwd = new Map<string, SessionSummary[]>()
-    for (const session of filtered) {
-      const key = session.cwd || '(unknown)'
-      const list = byCwd.get(key)
-      if (list) list.push(session)
-      else byCwd.set(key, [session])
-    }
-    return [...byCwd.entries()]
-      .map(([cwd, list]) => ({
-        cwd,
-        list: [...list].sort((a, b) => b.updatedAt - a.updatedAt),
-        latest: Math.max(...list.map((session) => session.updatedAt)),
-      }))
-      .sort((a, b) => b.latest - a.latest)
-  }, [sessions, query, showArchived])
+    return groupSessionsByWorkspace(filtered, canonicalWorkspaces)
+  }, [sessions, query, showArchived, canonicalWorkspaces])
 
   const startRename = (session: SessionSummary) => {
     setMenuId(null)
@@ -181,7 +176,7 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
           </div>
         )}
         {groups.map((group) => (
-          <div className="session-group" key={group.cwd}>
+          <div className="session-group" key={group.key}>
             <div className="group-title" title={group.cwd}>
               <Folder size={12} />
               <span>{group.cwd === '(unknown)' ? '未知项目' : basename(group.cwd)}</span>
