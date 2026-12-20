@@ -18,6 +18,7 @@ import {
 import type {
   AppSettings,
   AssistantEvent,
+  ContextUsageInfo,
   CreateSessionInput,
   ErrorEvent,
   HostEvent,
@@ -763,6 +764,12 @@ export class SessionManager {
     const runtime = this.runtimes.get(id)
     if (!runtime) throw new Error('会话当前没有运行中的 Claude Code 进程。')
     await runtime.stopTask(taskId)
+  }
+
+  async getContextUsage(id: string): Promise<ContextUsageInfo | null> {
+    await this.ensureState(id)
+    const runtime = this.ensureRuntime(id)
+    return runtime.refreshContextUsage()
   }
 
   async setPermissionMode(id: string, mode: UiPermissionMode): Promise<SdkPermissionMode> {

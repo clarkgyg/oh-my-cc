@@ -65,6 +65,21 @@ export interface SessionRuntimeInfo {
   servedByAnthropic?: boolean
   /** Live background tasks reported by the current Claude Code process. */
   backgroundTasks?: BackgroundTaskInfo[]
+  /** Latest context-window reading, refreshed after turns and on demand. */
+  contextUsage?: ContextUsageInfo
+}
+
+export interface ContextUsageInfo {
+  totalTokens: number
+  maxTokens: number
+  rawMaxTokens?: number
+  percentage: number
+  /** Heuristic composition buckets aligned with the DSH context meter. */
+  systemTokens: number
+  toolsTokens: number
+  messageTokens: number
+  model?: string
+  updatedAt: number
 }
 
 export interface BackgroundTaskInfo {
@@ -232,6 +247,7 @@ export interface OhMyCcApi {
   getPathForFile(file: File): string
   interrupt(id: string): Promise<void>
   stopBackgroundTask(id: string, taskId: string): Promise<void>
+  getContextUsage(id: string): Promise<ContextUsageInfo | null>
   setPermissionMode(id: string, mode: UiPermissionMode): Promise<SdkPermissionMode>
   setModel(id: string, model: string): Promise<void>
   getModelCatalog(cwd?: string): Promise<ModelOption[]>

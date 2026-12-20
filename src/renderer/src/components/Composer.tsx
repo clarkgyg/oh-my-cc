@@ -24,6 +24,8 @@ interface ComposerProps {
   disabled?: boolean
   large?: boolean
   footerLeft?: ReactNode
+  /** Optional control rendered in the right-hand action row before attachments. */
+  contextUsageSlot?: ReactNode
   onCycleMode?: () => void
   attachments?: PendingAttachment[]
   onAddAttachments?: (files: File[]) => void | Promise<void>
@@ -123,6 +125,7 @@ export function Composer({
   disabled = false,
   large = false,
   footerLeft,
+  contextUsageSlot,
   onCycleMode,
   attachments = [],
   onAddAttachments,
@@ -434,6 +437,7 @@ export function Composer({
       <div className="composer-footer">
         <div className="composer-left">{footerLeft}</div>
         <div className="composer-right">
+          {contextUsageSlot}
           {onAddAttachments && (
             <button
               type="button"

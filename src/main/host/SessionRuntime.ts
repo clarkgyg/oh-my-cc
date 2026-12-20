@@ -12,6 +12,7 @@ import {
 import type {
   AssistantEvent,
   BackgroundTaskInfo,
+  ContextUsageInfo,
   ErrorEvent,
   ModelOption,
   PendingPermission,
@@ -87,6 +88,60 @@ function truncateResult(text: string): string {
   const limit = 160_000
   if (text.length <= limit) return text
   return text.slice(0, limit) + `\n\n…（输出过长，已截断，共 ${text.length} 字符）`
+}
+
+const SYSTEM_CONTEXT_CATEGORY_IDS = new Set([
+  'system_prompt',
+  'mcp_instructions',
+  'memory_files',
+  'skills',
+  'custom_agents',
+])
+const TOOL_CONTEXT_CATEGORY_IDS = new Set(['system_tools', 'mcp_tools'])
+
+/**
+ * Reduce the SDK's structured context usage to the three composition buckets
+ * DSH's context meter displays. Free space, compaction buffers and deferred
+ * tool schemas are excluded, matching the used-context percentage.
+ */
+function contextUsageFrom(raw: unknown): ContextUsageInfo | null {
+  if (!raw || typeof raw !== 'object') return null
+  const value = raw as Record<string, unknown>
+  const totalTokens = typeof value.totalTokens === 'number' ? Math.max(0, value.totalTokens) : null
+  const maxTokens = typeof value.maxTokens === 'number' ? Math.max(0, value.maxTokens) : null
+  if (totalTokens === null || maxTokens === null) return null
+  let systemTokens = 0
+  let toolsTokens = 0
+  let messageTokens = 0
+  if (Array.isArray(value.categories)) {
+    for (const entry of value.categories) {
+      if (!entry || typeof entry !== 'object') continue
+      const category = entry as Record<string, unknown>
+      if (category.kind !== 'used' || typeof category.tokens !== 'number') continue
+      const tokens = Math.max(0, category.tokens)
+      const id = typeof category.id === 'string' ? category.id : ''
+      if (SYSTEM_CONTEXT_CATEGORY_IDS.has(id)) systemTokens += tokens
+      else if (TOOL_CONTEXT_CATEGORY_IDS.has(id)) toolsTokens += tokens
+      else messageTokens += tokens
+    }
+  }
+  const percentage =
+    typeof value.percentage === 'number' && Number.isFinite(value.percentage)
+      ? Math.max(0, Math.round(value.percentage))
+      : maxTokens > 0
+        ? Math.round((totalTokens / maxTokens) * 100)
+        : 0
+  return {
+    totalTokens,
+    maxTokens,
+    ...(typeof value.rawMaxTokens === 'number' ? { rawMaxTokens: value.rawMaxTokens } : {}),
+    percentage,
+    systemTokens,
+    toolsTokens,
+    messageTokens,
+    ...(typeof value.model === 'string' ? { model: value.model } : {}),
+    updatedAt: Date.now(),
+  }
 }
 
 /**
@@ -296,6 +351,18 @@ export class SessionRuntime {
     await this.queryInstance.stopTask(taskId)
   }
 
+  async refreshContextUsage(): Promise<ContextUsageInfo | null> {
+    const active = this.queryInstance
+    if (!active) return null
+    const raw = await active.getContextUsage({ detail: 'summary' })
+    if (this.disposed) return null
+    const usage = contextUsageFrom(raw)
+    if (!usage) return null
+    this.info = { ...this.info, contextUsage: usage }
+    this.deps.handlers.onInfo(this.info)
+    return usage
+  }
+
   async setPermissionMode(mode: SdkPermissionMode): Promise<SdkPermissionMode> {
     if (!this.queryInstance) {
       this.info = { ...this.info, permissionMode: mode }
@@ -404,6 +471,11 @@ export class SessionRuntime {
         else if (msg.subtype === 'task_updated') this.handleTaskUpdated(msg)
         else if (msg.subtype === 'task_progress') this.handleTaskProgress(msg)
         else if (msg.subtype === 'task_notification') this.handleTaskNotification(msg)
+        else if (msg.subtype === 'compact_boundary') {
+          void this.refreshContextUsage().catch(() => {
+            // Context usage is best effort and may be unavailable on older CLIs.
+          })
+        }
         return
       case 'stream_event':
         this.handleStreamEvent(msg)
@@ -442,6 +514,9 @@ export class SessionRuntime {
     }
     this.info = next
     this.deps.handlers.onInfo(this.info)
+    void this.refreshContextUsage().catch(() => {
+      // Context usage is best effort and may be unavailable on older CLIs.
+    })
 
     if (!this.modelsRequested && this.queryInstance) {
       this.modelsRequested = true
@@ -790,6 +865,9 @@ export class SessionRuntime {
     this.deps.handlers.onEvent(event)
     this.deps.handlers.onStatus('idle')
     this.deps.handlers.onResult({ isError })
+    void this.refreshContextUsage().catch(() => {
+      // Context usage is best effort and may be unavailable on older CLIs.
+    })
   }
 
   dispose(): void {

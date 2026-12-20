@@ -3,6 +3,7 @@ import { IPC } from '../shared/ipc'
 import type {
   AppSettings,
   BootstrapData,
+  ContextUsageInfo,
   CreateSessionInput,
   HostEvent,
   ModelOption,
@@ -33,6 +34,8 @@ const api: OhMyCcApi = {
   interrupt: (id: string) => ipcRenderer.invoke(IPC.interrupt, id) as Promise<void>,
   stopBackgroundTask: (id: string, taskId: string) =>
     ipcRenderer.invoke(IPC.stopBackgroundTask, id, taskId) as Promise<void>,
+  getContextUsage: (id: string) =>
+    ipcRenderer.invoke(IPC.getContextUsage, id) as Promise<ContextUsageInfo | null>,
   setPermissionMode: (id: string, mode: UiPermissionMode) =>
     ipcRenderer.invoke(IPC.setPermissionMode, id, mode) as Promise<SdkPermissionMode>,
   setModel: (id: string, model: string) => ipcRenderer.invoke(IPC.setModel, id, model) as Promise<void>,

@@ -12,6 +12,7 @@ import { normalizeError } from '../lib/format'
 import { toAttachmentPayload } from '../lib/attachments'
 import { usePendingAttachments } from '../lib/usePendingAttachments'
 import { Composer } from './Composer'
+import { ContextUsageMeter } from './ContextUsageMeter'
 import { DetailsRail } from './DetailsRail'
 import { DiffDrawer } from './DiffDrawer'
 import { ModeMenu, nextEnabledMode } from './ModeMenu'
@@ -213,6 +214,9 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
                     onChange={(model) => void setModel(model)}
                   />
                 </>
+              }
+              contextUsageSlot={
+                <ContextUsageMeter sessionId={detail.summary.id} usage={info.contextUsage} />
               }
             />
           </div>

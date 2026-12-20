@@ -1044,6 +1044,203 @@ summary:focus-visible {
   flex-shrink: 0;
 }
 
+.context-meter {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.context-meter-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  transition: background 0.15s, color 0.15s;
+}
+
+.context-meter-trigger:hover,
+.context-meter-trigger.is-open {
+  background: rgba(15,23,42,0.06);
+  color: var(--text-2);
+}
+
+.context-meter-track {
+  fill: none;
+  stroke: #d9dee6;
+  stroke-width: 2;
+}
+
+.context-meter-fill {
+  fill: none;
+  stroke: #6f747c;
+  stroke-width: 2;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.25s;
+}
+
+.context-meter-reading {
+  line-height: 1;
+}
+
+.context-meter-panel {
+  position: absolute;
+  right: -4px;
+  bottom: calc(100% + 10px);
+  z-index: 72;
+  width: 264px;
+  max-width: calc(100vw - 24px);
+  padding: 12px;
+  border: 1px solid #e2e6ec;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 14px 40px rgba(15,23,42,0.14), 0 2px 8px rgba(15,23,42,0.06);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.context-meter-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.context-meter-headline {
+  color: var(--text-3);
+}
+
+.context-meter-percent {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.context-meter-figures {
+  margin-left: auto;
+  color: var(--text);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.context-meter-bar {
+  display: flex;
+  gap: 1px;
+  margin: 10px 0 12px;
+  height: 4px;
+  border-radius: 999px;
+  background: #eef1f5;
+  overflow: hidden;
+}
+
+.context-meter-segment {
+  display: block;
+  flex: none;
+  min-width: 2px;
+  height: 100%;
+}
+
+.context-meter-segment.is-system,
+.context-meter-swatch.is-system {
+  background: #adb2b8;
+}
+
+.context-meter-segment.is-tools,
+.context-meter-swatch.is-tools {
+  background: #a78bfa;
+}
+
+.context-meter-segment.is-messages,
+.context-meter-swatch.is-messages {
+  background: #4d93f8;
+}
+
+.context-meter-segment.is-total {
+  background: var(--accent);
+}
+
+.context-meter-rows {
+  margin: 6px 0 0;
+}
+
+.context-meter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+}
+
+.context-meter-row dt {
+  display: flex;
+  align-items: center;
+  color: var(--text-2);
+}
+
+.context-meter-row dd {
+  margin: 0;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.context-meter-swatch {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 2px;
+}
+
+.context-meter-status {
+  margin-top: 6px;
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.context-meter-empty {
+  padding: 4px 0;
+  color: var(--text-3);
+}
+
+.context-meter-error-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 4px;
+  color: #b91c1c;
+  font-size: 11.5px;
+  line-height: 16px;
+  word-break: break-word;
+}
+
+.context-meter-error-row > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.context-meter-error-row button {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-strong);
+  font: inherit;
+  cursor: pointer;
+}
+
+.context-meter-error-row button:hover {
+  text-decoration: underline;
+}
+
 .attach-button {
   display: grid;
   place-items: center;
