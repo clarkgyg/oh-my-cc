@@ -268,50 +268,97 @@ summary:focus-visible {
   color: #1d4ed8;
 }
 
-.sidebar-search {
+.workspace-heading-row {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 7px 9px;
-  margin-bottom: 6px;
-  border: 1px solid #e5e7eb;
-  border-radius: 9px;
-  background: #ffffff;
-  color: var(--text-3);
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 34px;
+  margin: 8px 0 2px;
+  padding: 0 4px 0 8px;
 }
 
-.sidebar-search input {
-  flex: 1;
-  min-width: 0;
-  background: transparent;
+.workspace-search-trigger {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   border: 0;
-  outline: none;
-  font-size: 12.5px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-3);
+  transition: background 0.12s, color 0.12s;
+}
+
+.workspace-search-trigger:hover {
+  background: rgba(15, 23, 42, 0.06);
   color: var(--text);
 }
 
-.sidebar-search input::placeholder {
-  color: var(--text-3);
+.workspace-heading-row.is-searching {
+  padding: 0;
 }
 
-.search-clear {
+.workspace-search-row {
   display: flex;
   align-items: center;
-  background: transparent;
-  border: 0;
-  padding: 2px;
+  flex: 1;
+  min-width: 0;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 6px 0 10px;
+  border: 1px solid #dfe3e9;
+  border-radius: 10px;
+  background: #ffffff;
   color: var(--text-3);
-  border-radius: 4px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  transition: border-color 0.12s, box-shadow 0.12s;
 }
 
-.search-clear:hover {
+.workspace-search-row:focus-within {
+  border-color: #c1cde0;
+  box-shadow: 0 0 0 3px rgba(65, 118, 230, 0.08);
+}
+
+.workspace-search-row input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  outline: none;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.workspace-search-row input::placeholder {
+  color: var(--text-3);
+}
+
+.workspace-search-close {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--text-3);
+  border-radius: 6px;
+}
+
+.workspace-search-close:hover {
   color: var(--text);
   background: rgba(15,23,42,0.06);
 }
 
 .workspace-heading {
-  margin: 8px 0 2px;
-  padding: 0 8px;
+  margin: 0;
+  padding: 0;
   color: var(--text-3);
   font-size: 13.5px;
   font-weight: 550;

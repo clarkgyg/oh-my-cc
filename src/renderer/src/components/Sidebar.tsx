@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive,
   Folder,
@@ -58,12 +58,25 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const unreadSessions = useAppStore((state) => state.unreadSessions)
 
   const [query, setQuery] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const [menuId, setMenuId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editValue, setEditValue] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<SessionSummary | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [collapsedWorkspaces, setCollapsedWorkspaces] = useState<Set<string>>(readCollapsedWorkspaces)
+
+  useEffect(() => {
+    if (!searchOpen) return
+    const frame = window.requestAnimationFrame(() => searchInputRef.current?.focus())
+    return () => window.cancelAnimationFrame(frame)
+  }, [searchOpen])
+
+  const closeSearch = () => {
+    setSearchOpen(false)
+    setQuery('')
+  }
 
   const canonicalWorkspaces = useMemo(
     () => mergeWorkspacePaths(settingsWorkspaces, settingsLastFolder ? [settingsLastFolder] : []),
@@ -183,22 +196,48 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
         <span className="ssh-entry-hint">主机 · 终端 · 文件</span>
       </button>
 
-      <div className="sidebar-search">
-        <Search size={14} />
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="搜索会话"
-          aria-label="搜索会话"
-        />
-        {query && (
-          <button type="button" className="search-clear" onClick={() => setQuery('')} aria-label="清除搜索">
-            <X size={13} />
-          </button>
+      <div className={`workspace-heading-row ${searchOpen ? 'is-searching' : ''}`}>
+        {searchOpen ? (
+          <div className="workspace-search-row">
+            <Search size={15} aria-hidden="true" />
+            <input
+              ref={searchInputRef}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="搜索会话名称"
+              aria-label="搜索会话名称"
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  closeSearch()
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="workspace-search-close"
+              onClick={closeSearch}
+              aria-label="关闭搜索"
+              title="关闭搜索"
+            >
+              <X size={15} />
+            </button>
+          </div>
+        ) : (
+          <>
+            <h2 className="workspace-heading">工作区</h2>
+            <button
+              type="button"
+              className="workspace-search-trigger"
+              onClick={() => setSearchOpen(true)}
+              aria-label="搜索会话"
+              title="搜索会话"
+            >
+              <Search size={16} />
+            </button>
+          </>
         )}
       </div>
-
-      <h2 className="workspace-heading">工作区</h2>
 
       <div className="session-scroll">
         {groups.length === 0 && (
