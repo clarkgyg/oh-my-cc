@@ -41,7 +41,7 @@ interface AppState {
   respondPermission: (requestId: string, decision: PermissionDecision) => Promise<void>
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>
   renameSession: (id: string, title: string) => Promise<void>
-  archiveSession: (id: string, archived: boolean) => Promise<void>
+  archiveSession: (id: string, archived: boolean) => Promise<boolean>
   deleteSession: (id: string) => Promise<boolean>
   markSessionRead: (id: string) => void
   refreshSessions: () => Promise<void>
@@ -310,8 +310,14 @@ export const useAppStore = create<AppState>()((set, get) => ({
     try {
       await window.ohMyCc.setArchived(id, archived)
       if (archived && get().selectedId === id) set({ selectedId: null })
+      get().toast(
+        archived ? '会话已归档，可在「设置 → 归档管理」中还原或删除。' : '会话已还原到左侧工作区。',
+        archived ? 'info' : 'success',
+      )
+      return true
     } catch (error) {
       get().toast(normalizeError(error), 'error')
+      return false
     }
   },
 

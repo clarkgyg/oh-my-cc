@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
 import {
   Archive,
-  ArchiveRestore,
   Folder,
   FolderOpen,
   LoaderCircle,
@@ -15,10 +13,12 @@ import {
   X,
 } from 'lucide-react'
 import type { SessionStatus, SessionSummary } from '@shared/types'
-import { mergeWorkspacePaths, workspaceKey } from '@shared/workspaces'
+import { mergeWorkspacePaths } from '@shared/workspaces'
 import { useAppStore } from '../store'
 import { basename, relativeTime } from '../lib/format'
 import { groupSessionsByWorkspace } from '../lib/workspaceGroups'
+import { collapsedWorkspaceKey, EXPAND_WORKSPACE_EVENT } from '../lib/workspaceEvents'
+import { DeleteSessionDialog } from './DeleteSessionDialog'
 
 const STATUS_TEXT: Record<SessionStatus, string> = {
   idle: '',
@@ -41,62 +41,6 @@ function readCollapsedWorkspaces(): Set<string> {
   }
 }
 
-function DeleteSessionDialog({
-  session,
-  deleting,
-  onCancel,
-  onConfirm,
-}: {
-  session: SessionSummary
-  deleting: boolean
-  onCancel: () => void
-  onConfirm: () => void
-}) {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !deleting) onCancel()
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [deleting, onCancel])
-
-  const active = session.status === 'running' || session.status === 'awaiting_permission'
-
-  return createPortal(
-    <div
-      className="modal-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !deleting) onCancel()
-      }}
-    >
-      <div className="modal-card danger-modal" role="dialog" aria-modal="true" aria-labelledby="delete-session-title">
-        <div className="danger-icon">
-          <Trash2 size={20} />
-        </div>
-        <h2 id="delete-session-title">彻底删除这个会话？</h2>
-        <p>
-          将永久删除会话「{session.title}」在本应用里的记录，以及本机 Claude Code 的会话转录（包括子代理记录）。
-          <strong>此操作不可撤销。</strong>
-        </p>
-        {active && <p className="muted">这个会话当前正在运行，请先点击输入框旁的停止按钮，等状态变为空闲后再删除。</p>}
-        <div className="delete-target">
-          <span>工作目录</span>
-          <code>{session.cwd}</code>
-        </div>
-        <div className="modal-actions">
-          <button type="button" className="ghost-button" disabled={deleting} onClick={onCancel}>
-            取消
-          </button>
-          <button type="button" className="danger-button" disabled={deleting || active} onClick={onConfirm}>
-            {deleting ? '正在删除…' : '彻底删除'}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
-  )
-}
-
 export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const sessions = useAppStore((state) => state.sessions)
   const selectedId = useAppStore((state) => state.selectedId)
@@ -109,7 +53,6 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const unreadSessions = useAppStore((state) => state.unreadSessions)
 
   const [query, setQuery] = useState('')
-  const [showArchived, setShowArchived] = useState(false)
   const [menuId, setMenuId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editValue, setEditValue] = useState('')
@@ -117,7 +60,6 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const [deleting, setDeleting] = useState(false)
   const [collapsedWorkspaces, setCollapsedWorkspaces] = useState<Set<string>>(readCollapsedWorkspaces)
 
-  const archivedCount = sessions.filter((session) => session.archived).length
   const canonicalWorkspaces = useMemo(
     () => mergeWorkspacePaths(settingsWorkspaces, settingsLastFolder ? [settingsLastFolder] : []),
     [settingsWorkspaces, settingsLastFolder],
@@ -125,13 +67,15 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
 
   const groups = useMemo(() => {
     const filtered = sessions.filter((session) => {
-      if (Boolean(session.archived) !== showArchived) return false
+      // Archived sessions live in 设置 → 归档管理 and are not shown in the
+      // sidebar workspace list until they are restored.
+      if (session.archived) return false
       if (!query.trim()) return true
       const needle = query.trim().toLowerCase()
       return session.title.toLowerCase().includes(needle) || session.cwd.toLowerCase().includes(needle)
     })
     return groupSessionsByWorkspace(filtered, canonicalWorkspaces)
-  }, [sessions, query, showArchived, canonicalWorkspaces])
+  }, [sessions, query, canonicalWorkspaces])
 
   useEffect(() => {
     try {
@@ -145,7 +89,7 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
     if (!selectedId) return
     const selected = sessions.find((session) => session.id === selectedId)
     if (!selected) return
-    const key = selected.cwd.trim() ? workspaceKey(selected.cwd) : '(unknown)'
+    const key = collapsedWorkspaceKey(selected.cwd)
     setCollapsedWorkspaces((previous) => {
       if (!previous.has(key)) return previous
       const next = new Set(previous)
@@ -156,6 +100,23 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
     // workspace manually must stay collapsed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId])
+
+  useEffect(() => {
+    // Settings → 归档管理 dispatches this after restoring a session so its
+    // workspace is visible again even if it was collapsed before.
+    const onExpandWorkspace = (event: Event) => {
+      const key = (event as CustomEvent<string>).detail
+      if (typeof key !== 'string') return
+      setCollapsedWorkspaces((previous) => {
+        if (!previous.has(key)) return previous
+        const next = new Set(previous)
+        next.delete(key)
+        return next
+      })
+    }
+    window.addEventListener(EXPAND_WORKSPACE_EVENT, onExpandWorkspace)
+    return () => window.removeEventListener(EXPAND_WORKSPACE_EVENT, onExpandWorkspace)
+  }, [])
 
   const toggleWorkspace = (key: string) => {
     setMenuId(null)
@@ -224,7 +185,7 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
       <div className="session-scroll">
         {groups.length === 0 && (
           <div className="sidebar-empty">
-            {showArchived ? '还没有归档的会话。' : query ? '没有匹配的会话。' : '还没有会话，点击上方开始一个。'}
+            {query ? '没有匹配的会话。' : '还没有会话，点击上方开始一个。'}
           </div>
         )}
         {groups.map((group, groupIndex) => {
@@ -324,7 +285,6 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
                         ) : (
                           <span>{relativeTime(session.updatedAt)}</span>
                         )}
-                        {session.archived && <span> · 已归档</span>}
                       </span>
                     </span>
                   </button>
@@ -355,11 +315,10 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
                           role="menuitem"
                           onClick={() => {
                             setMenuId(null)
-                            void archiveSession(session.id, !session.archived)
+                            void archiveSession(session.id, true)
                           }}
                         >
-                          {session.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
-                          {session.archived ? '取消归档' : '归档'}
+                          <Archive size={14} /> 归档
                         </button>
                         <div className="menu-separator" role="separator" />
                         <button
@@ -387,16 +346,6 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
       </div>
 
       <div className="sidebar-footer">
-        {archivedCount > 0 && (
-          <button
-            type="button"
-            className={`sidebar-foot-button ${showArchived ? 'is-active' : ''}`}
-            onClick={() => setShowArchived((value) => !value)}
-          >
-            {showArchived ? <ArchiveRestore size={15} /> : <Archive size={15} />}
-            <span>{showArchived ? '返回活跃会话' : `已归档 (${archivedCount})`}</span>
-          </button>
-        )}
         <button type="button" className="sidebar-foot-button" onClick={onOpenSettings}>
           <Settings size={15} />
           <span>设置</span>
