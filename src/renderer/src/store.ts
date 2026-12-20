@@ -81,6 +81,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     allowBypassPermissions: false,
     claudeExecutablePath: null,
     lastFolder: null,
+    workspaces: [],
   },
   runtime: { claudePath: null, claudeVersion: null },
   appVersion: '',

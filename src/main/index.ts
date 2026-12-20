@@ -10,6 +10,7 @@ import type {
   PermissionDecision,
   UiPermissionMode,
 } from '../shared/types'
+import { mergeWorkspacePaths } from '../shared/workspaces'
 import { resolveClaude, type ResolvedClaude } from './host/claude'
 import { SessionManager } from './host/SessionManager'
 import { AppStore } from './host/store'
@@ -113,7 +114,11 @@ function registerIpc(): void {
     const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
     if (result.canceled || result.filePaths.length === 0) return null
     const chosen = result.filePaths[0]
-    settings = { ...settings, lastFolder: chosen }
+    settings = {
+      ...settings,
+      lastFolder: chosen,
+      workspaces: mergeWorkspacePaths(settings.workspaces, [chosen]),
+    }
     manager?.getStore().saveSettings(settings)
     sendEvent({ type: 'settings', settings })
     return chosen
@@ -132,6 +137,10 @@ function registerIpc(): void {
       claudeExecutablePath:
         patch.claudeExecutablePath !== undefined ? patch.claudeExecutablePath : settings.claudeExecutablePath,
       lastFolder: patch.lastFolder !== undefined ? patch.lastFolder : settings.lastFolder,
+      workspaces:
+        patch.workspaces !== undefined
+          ? mergeWorkspacePaths(Array.isArray(patch.workspaces) ? patch.workspaces : [])
+          : settings.workspaces,
     }
     manager?.getStore().saveSettings(settings)
     refreshClaude()
@@ -154,7 +163,15 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC.createSession, async (_event, input: CreateSessionInput) => {
     if (!manager) throw new Error('Host 尚未初始化。')
-    return manager.createSession(input)
+    const detail = await manager.createSession(input)
+    settings = {
+      ...settings,
+      lastFolder: input.cwd,
+      workspaces: mergeWorkspacePaths(settings.workspaces, [input.cwd]),
+    }
+    manager.getStore().saveSettings(settings)
+    sendEvent({ type: 'settings', settings })
+    return detail
   })
 
   ipcMain.handle(IPC.sendMessage, async (_event, id: string, text: string) => {

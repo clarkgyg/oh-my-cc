@@ -158,6 +158,8 @@ export interface AppSettings {
   allowBypassPermissions: boolean
   claudeExecutablePath: string | null
   lastFolder: string | null
+  /** Workspace folders explicitly added by the user for new sessions. */
+  workspaces: string[]
 }
 
 export interface BootstrapData {

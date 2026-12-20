@@ -1,25 +1,40 @@
-import { useEffect, useState } from 'react'
-import { ChevronDown, FolderOpen, Sparkles } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Sparkles } from 'lucide-react'
 import type { ModelOption, UiPermissionMode } from '@shared/types'
+import { mergeWorkspacePaths } from '@shared/workspaces'
 import { useAppStore } from '../store'
 import { basename, normalizeError } from '../lib/format'
 import { Composer } from './Composer'
 import { ModeMenu, nextEnabledMode } from './ModeMenu'
 import { ModelMenu } from './ModelMenu'
+import { WorkspaceMenu } from './WorkspaceMenu'
 
 export function NewSession() {
   const settings = useAppStore((state) => state.settings)
+  const sessions = useAppStore((state) => state.sessions)
   const runtime = useAppStore((state) => state.runtime)
   const createSession = useAppStore((state) => state.createSession)
+  const updateSettings = useAppStore((state) => state.updateSettings)
   const toast = useAppStore((state) => state.toast)
 
-  const [cwd, setCwd] = useState(settings.lastFolder ?? '')
+  const [cwd, setCwd] = useState(settings.lastFolder ?? settings.workspaces[0] ?? '')
   const [mode, setMode] = useState<UiPermissionMode>('default')
   const [model, setModel] = useState<string | undefined>(undefined)
   const [models, setModels] = useState<ModelOption[]>([])
   const [modelsLoading, setModelsLoading] = useState(false)
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
+
+  const workspaces = useMemo(
+    () =>
+      mergeWorkspacePaths(
+        settings.workspaces,
+        settings.lastFolder ? [settings.lastFolder] : [],
+        sessions.map((session) => session.cwd),
+        cwd ? [cwd] : [],
+      ),
+    [settings.workspaces, settings.lastFolder, sessions, cwd],
+  )
 
   useEffect(() => {
     let alive = true
@@ -60,10 +75,15 @@ export function NewSession() {
     }
   }
 
+  const selectWorkspace = (path: string) => {
+    setCwd(path)
+    void updateSettings({ lastFolder: path })
+  }
+
   const send = async () => {
     if (sending) return
     if (!cwd) {
-      toast('请先选择项目文件夹。', 'info')
+      toast('请先选择工作区。', 'info')
       return
     }
     if (!text.trim()) return
@@ -101,11 +121,12 @@ export function NewSession() {
           onCycleMode={() => setMode(nextEnabledMode(mode, settings.allowBypassPermissions))}
           footerLeft={
             <>
-              <button type="button" className="pill-button folder-button" onClick={() => void pickFolder()} title={cwd || '选择项目文件夹'}>
-                <FolderOpen size={15} />
-                <span className="pill-text">{cwd ? basename(cwd) : '选择项目文件夹'}</span>
-                <ChevronDown size={13} />
-              </button>
+              <WorkspaceMenu
+                workspaces={workspaces}
+                value={cwd}
+                onSelect={selectWorkspace}
+                onAdd={pickFolder}
+              />
               <ModeMenu
                 value={mode}
                 onChange={(next) => setMode(next)}
@@ -122,7 +143,7 @@ export function NewSession() {
           }
         />
         <div className="new-composer-meta">
-          <span>{cwd ? cwd : '尚未选择文件夹'}</span>
+          <span>{cwd ? cwd : '尚未选择工作区'}</span>
           <span className="dot-separator">·</span>
           <span>{runtime.claudeVersion ? `Claude Code ${runtime.claudeVersion.replace(/\s*\(Claude Code\)\s*$/i, '')}` : 'Claude Code 未就绪'}</span>
           <span className="dot-separator">·</span>

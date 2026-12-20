@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { AppSettings, SdkPermissionMode, UiEvent } from '../../shared/types'
+import { mergeWorkspacePaths } from '../../shared/workspaces'
 
 export interface StoredSessionMeta {
   id: string
@@ -22,6 +23,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   allowBypassPermissions: false,
   claudeExecutablePath: null,
   lastFolder: null,
+  workspaces: [],
 }
 
 function readJson<T>(file: string, fallback: T): T {
@@ -59,12 +61,19 @@ export class AppStore {
 
   loadSettings(): AppSettings {
     const raw = readJson<Partial<AppSettings>>(this.settingsFile, {})
+    const lastFolder = typeof raw.lastFolder === 'string' ? raw.lastFolder : null
+    const rawWorkspaces = Array.isArray(raw.workspaces)
+      ? raw.workspaces.filter((item): item is string => typeof item === 'string')
+      : []
     return {
       ...DEFAULT_SETTINGS,
       ...raw,
       allowBypassPermissions: raw.allowBypassPermissions === true,
       claudeExecutablePath: typeof raw.claudeExecutablePath === 'string' ? raw.claudeExecutablePath : null,
-      lastFolder: typeof raw.lastFolder === 'string' ? raw.lastFolder : null,
+      lastFolder,
+      // Migrate the pre-workspace-list setting: the last opened folder starts
+      // out as an added workspace.
+      workspaces: mergeWorkspacePaths(rawWorkspaces, lastFolder ? [lastFolder] : []),
     }
   }
 

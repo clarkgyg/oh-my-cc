@@ -784,6 +784,147 @@ summary:focus-visible {
   white-space: nowrap;
 }
 
+.workspace-menu {
+  position: relative;
+}
+
+.folder-button.is-open {
+  background: #312c26;
+  border-color: #4a4036;
+  color: var(--text);
+}
+
+.workspace-popover {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 8px);
+  z-index: 60;
+  width: 330px;
+  padding: 8px;
+  border: 1px solid #3d372f;
+  border-radius: 14px;
+  background: #211f1c;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
+}
+
+.workspace-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 2px 2px 6px;
+  padding: 6px 8px;
+  border: 1px solid #332e28;
+  border-radius: 8px;
+  background: #171614;
+  color: var(--text-3);
+}
+
+.workspace-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.workspace-search input::placeholder {
+  color: var(--text-3);
+}
+
+.workspace-list {
+  max-height: 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.workspace-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-2);
+  text-align: left;
+}
+
+.workspace-option:hover,
+.workspace-option.is-active {
+  background: #2a2621;
+  color: var(--text);
+}
+
+.workspace-option > svg {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.workspace-option > svg:last-child {
+  color: var(--accent-strong);
+}
+
+.workspace-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.workspace-name {
+  color: #e9e2d8;
+  font-size: 12.8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-path {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-empty {
+  padding: 10px 9px;
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.workspace-divider {
+  height: 1px;
+  margin: 6px 4px;
+  background: #3a332c;
+}
+
+.workspace-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.workspace-add:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+}
+
 /* ---------- mode menu ---------- */
 
 .mode-menu,
