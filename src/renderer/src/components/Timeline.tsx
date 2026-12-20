@@ -5,6 +5,7 @@ import { formatDuration } from '../lib/format'
 import { Markdown } from './Markdown'
 import { PermissionCard } from './PermissionCard'
 import { ToolCard } from './ToolCard'
+import { SentAttachments } from './Attachments'
 
 function ThinkingBlock({ text, live = false }: { text: string; live?: boolean }) {
   return (
@@ -51,7 +52,12 @@ function EventView({ event, cwd }: { event: UiEvent; cwd?: string }) {
     case 'user':
       return (
         <div className="event event-user">
-          <div className="user-bubble">{event.text}</div>
+          <div className="user-bubble">
+            {event.attachments && event.attachments.length > 0 && (
+              <SentAttachments attachments={event.attachments} />
+            )}
+            {event.text && <div className="user-bubble-text">{event.text}</div>}
+          </div>
         </div>
       )
     case 'assistant':

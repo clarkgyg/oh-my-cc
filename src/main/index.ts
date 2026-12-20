@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, shell } from '
 import fs from 'node:fs'
 import path from 'node:path'
 import { IPC } from '../shared/ipc'
+import type { AttachmentPayload } from '../shared/attachments'
 import type {
   AppSettings,
   BootstrapData,
@@ -163,7 +164,7 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC.createSession, async (_event, input: CreateSessionInput) => {
     if (!manager) throw new Error('Host 尚未初始化。')
-    const detail = await manager.createSession(input)
+    const detail = await manager.createSession(input, input.attachments ?? [])
     settings = {
       ...settings,
       lastFolder: input.cwd,
@@ -174,9 +175,9 @@ function registerIpc(): void {
     return detail
   })
 
-  ipcMain.handle(IPC.sendMessage, async (_event, id: string, text: string) => {
+  ipcMain.handle(IPC.sendMessage, async (_event, id: string, text: string, attachments?: AttachmentPayload[]) => {
     if (!manager) throw new Error('Host 尚未初始化。')
-    await manager.sendMessage(id, text)
+    await manager.sendMessage(id, text, attachments ?? [])
   })
 
   ipcMain.handle(IPC.interrupt, async (_event, id: string) => {

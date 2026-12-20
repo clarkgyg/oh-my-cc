@@ -4,6 +4,8 @@ import type { ModelOption, UiPermissionMode } from '@shared/types'
 import { mergeWorkspacePaths } from '@shared/workspaces'
 import { useAppStore } from '../store'
 import { basename, normalizeError } from '../lib/format'
+import { toAttachmentPayload } from '../lib/attachments'
+import { usePendingAttachments } from '../lib/usePendingAttachments'
 import { Composer } from './Composer'
 import { ModeMenu, nextEnabledMode } from './ModeMenu'
 import { ModelMenu } from './ModelMenu'
@@ -24,6 +26,7 @@ export function NewSession() {
   const [modelsLoading, setModelsLoading] = useState(false)
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
+  const { attachments, addFiles, removeAttachment, clearAttachments } = usePendingAttachments(toast)
 
   const workspaces = useMemo(
     () =>
@@ -86,10 +89,19 @@ export function NewSession() {
       toast('请先选择工作区。', 'info')
       return
     }
-    if (!text.trim()) return
+    if (!text.trim() && attachments.length === 0) return
     setSending(true)
-    const id = await createSession({ cwd, permissionMode: mode, model, text: text.trim() })
-    if (id) setText('')
+    const id = await createSession({
+      cwd,
+      permissionMode: mode,
+      model,
+      text: text.trim(),
+      attachments: attachments.map(toAttachmentPayload),
+    })
+    if (id) {
+      setText('')
+      clearAttachments()
+    }
     setSending(false)
   }
 
@@ -119,6 +131,9 @@ export function NewSession() {
           large
           placeholder="描述你想完成的任务…"
           onCycleMode={() => setMode(nextEnabledMode(mode, settings.allowBypassPermissions))}
+          attachments={attachments}
+          onAddAttachments={addFiles}
+          onRemoveAttachment={removeAttachment}
           footerLeft={
             <>
               <WorkspaceMenu

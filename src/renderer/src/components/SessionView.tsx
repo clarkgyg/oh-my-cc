@@ -9,6 +9,8 @@ import {
 import type { ModelOption, SdkPermissionMode, SessionDetail, UiPermissionMode } from '@shared/types'
 import { useAppStore } from '../store'
 import { basename, normalizeError } from '../lib/format'
+import { toAttachmentPayload } from '../lib/attachments'
+import { usePendingAttachments } from '../lib/usePendingAttachments'
 import { Composer } from './Composer'
 import { DetailsRail } from './DetailsRail'
 import { DiffDrawer } from './DiffDrawer'
@@ -31,6 +33,7 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
   const [diffPath, setDiffPath] = useState<string | undefined>(undefined)
   const [catalog, setCatalog] = useState<ModelOption[]>(detail.info.models ?? [])
   const [modelsLoading, setModelsLoading] = useState(false)
+  const { attachments, addFiles, removeAttachment, clearAttachments } = usePendingAttachments(toast)
 
   const summary = detail.summary
   const info = detail.info
@@ -67,10 +70,16 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
   }, [summary.cwd, detail.info.models, toast])
 
   const send = async () => {
-    if (sending || !text.trim()) return
+    if (sending || (!text.trim() && attachments.length === 0)) return
     setSending(true)
-    await sendMessage(text.trim())
-    setText('')
+    const ok = await sendMessage(
+      text.trim(),
+      attachments.map(toAttachmentPayload),
+    )
+    if (ok) {
+      setText('')
+      clearAttachments()
+    }
     setSending(false)
   }
 
@@ -141,6 +150,9 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
               running={running}
               sending={sending}
               placeholder={running ? '运行中，可以继续输入纠正指令…' : '继续对话…'}
+              attachments={attachments}
+              onAddAttachments={addFiles}
+              onRemoveAttachment={removeAttachment}
               onCycleMode={() =>
                 void setMode(nextEnabledMode(currentUiMode, settings.allowBypassPermissions, info.autoModeSupported))
               }

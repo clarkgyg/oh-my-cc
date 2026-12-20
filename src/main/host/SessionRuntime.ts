@@ -24,6 +24,7 @@ import type {
   ToolEvent,
   UserEvent,
 } from '../../shared/types'
+import { attachmentMetadata, type AttachmentPayload } from '../../shared/attachments'
 
 export interface SessionRuntimeDeps {
   sessionId: string
@@ -257,7 +258,7 @@ export class SessionRuntime {
     this.deps.handlers.onStatus('error')
   }
 
-  send(text: string): void {
+  send(text: string, attachments: AttachmentPayload[] = []): void {
     if (this.disposed) throw new Error('会话已关闭。')
     const uuid = randomUUID()
     const event: UserEvent = {
@@ -266,12 +267,17 @@ export class SessionRuntime {
       text,
       timestamp: Date.now(),
       turnId: uuid,
+      ...(attachments.length > 0 ? { attachments: attachments.map(attachmentMetadata) } : {}),
     }
     this.deps.handlers.onEvent(event)
     this.deps.handlers.onStatus('running')
+    const content =
+      attachments.length === 0
+        ? text
+        : ([{ type: 'text', text }, ...attachments.flatMap((attachment) => attachment.blocks)] as unknown as SDKUserMessage['message']['content'])
     this.pushInput({
       type: 'user',
-      message: { role: 'user', content: text },
+      message: { role: 'user', content },
       parent_tool_use_id: null,
       uuid,
     })

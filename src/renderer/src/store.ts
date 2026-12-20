@@ -10,6 +10,7 @@ import type {
   UiEvent,
   UiPermissionMode,
 } from '@shared/types'
+import type { AttachmentPayload } from '@shared/attachments'
 
 export interface ToastItem {
   id: string
@@ -34,7 +35,7 @@ interface AppState {
   init: () => Promise<void>
   selectSession: (id: string | null) => Promise<void>
   createSession: (input: CreateSessionInput) => Promise<string | null>
-  sendMessage: (text: string) => Promise<void>
+  sendMessage: (text: string, attachments?: AttachmentPayload[]) => Promise<boolean>
   interrupt: () => Promise<void>
   setMode: (mode: UiPermissionMode) => Promise<void>
   setModel: (model: string) => Promise<void>
@@ -205,13 +206,15 @@ export const useAppStore = create<AppState>()((set, get) => ({
     }
   },
 
-  async sendMessage(text) {
+  async sendMessage(text, attachments = []) {
     const id = get().selectedId
-    if (!id) return
+    if (!id) return false
     try {
-      await window.ohMyCc.sendMessage(id, text)
+      await window.ohMyCc.sendMessage(id, text, attachments)
+      return true
     } catch (error) {
       get().toast(normalizeError(error), 'error')
+      return false
     }
   },
 

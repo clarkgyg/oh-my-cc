@@ -1,3 +1,5 @@
+import type { AttachmentPayload, UserAttachment } from './attachments'
+
 export type SdkPermissionMode =
   | 'default'
   | 'acceptEdits'
@@ -87,6 +89,8 @@ export interface UserEvent extends EventBase {
   kind: 'user'
   text: string
   turnId?: string
+  /** Files sent with this user message. */
+  attachments?: UserAttachment[]
 }
 
 export interface AssistantEvent extends EventBase {
@@ -175,6 +179,7 @@ export interface CreateSessionInput {
   permissionMode: UiPermissionMode
   model?: string
   text: string
+  attachments?: AttachmentPayload[]
 }
 
 export type PermissionDecision = 'allow' | 'allow_always' | 'deny'
@@ -198,7 +203,8 @@ export interface OhMyCcApi {
   createSession(input: CreateSessionInput): Promise<SessionDetail>
   getSession(id: string): Promise<SessionDetail>
   listSessions(): Promise<SessionSummary[]>
-  sendMessage(id: string, text: string): Promise<void>
+  sendMessage(id: string, text: string, attachments?: AttachmentPayload[]): Promise<void>
+  getPathForFile(file: File): string
   interrupt(id: string): Promise<void>
   setPermissionMode(id: string, mode: UiPermissionMode): Promise<SdkPermissionMode>
   setModel(id: string, model: string): Promise<void>

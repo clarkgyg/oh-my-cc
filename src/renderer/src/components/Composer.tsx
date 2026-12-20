@@ -1,5 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { ArrowUp, Square } from 'lucide-react'
+import { ArrowUp, Paperclip, Square } from 'lucide-react'
+import type { PendingAttachment } from '../lib/attachments'
+import { PendingAttachmentTray } from './Attachments'
 
 interface ComposerProps {
   value: string
@@ -14,6 +16,9 @@ interface ComposerProps {
   large?: boolean
   footerLeft?: ReactNode
   onCycleMode?: () => void
+  attachments?: PendingAttachment[]
+  onAddAttachments?: (files: File[]) => void | Promise<void>
+  onRemoveAttachment?: (id: string) => void
 }
 
 export function Composer({
@@ -29,8 +34,12 @@ export function Composer({
   large = false,
   footerLeft,
   onCycleMode,
+  attachments = [],
+  onAddAttachments,
+  onRemoveAttachment,
 }: ComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     const el = textareaRef.current
@@ -43,7 +52,7 @@ export function Composer({
     if (autoFocus) textareaRef.current?.focus()
   }, [autoFocus])
 
-  const canSend = value.trim().length > 0 && !sending && !disabled
+  const canSend = (value.trim().length > 0 || attachments.length > 0) && !sending && !disabled
 
   const submit = () => {
     if (!canSend) return
@@ -52,6 +61,24 @@ export function Composer({
 
   return (
     <div className={`composer ${large ? 'is-large' : ''}`}>
+      <input
+        ref={fileInputRef}
+        className="attachment-input"
+        type="file"
+        multiple
+        hidden
+        tabIndex={-1}
+        onChange={(event) => {
+          const files = Array.from(event.target.files ?? [])
+          event.target.value = ''
+          if (files.length > 0) void onAddAttachments?.(files)
+        }}
+      />
+      <PendingAttachmentTray
+        attachments={attachments}
+        onRemove={(id) => onRemoveAttachment?.(id)}
+        disabled={sending}
+      />
       <textarea
         ref={textareaRef}
         className="composer-input"
@@ -74,6 +101,18 @@ export function Composer({
       <div className="composer-footer">
         <div className="composer-left">{footerLeft}</div>
         <div className="composer-right">
+          {onAddAttachments && (
+            <button
+              type="button"
+              className="attach-button"
+              disabled={disabled || sending}
+              onClick={() => fileInputRef.current?.click()}
+              title="上传附件"
+              aria-label="上传附件"
+            >
+              <Paperclip size={16} />
+            </button>
+          )}
           {running && onStop && (
             <button
               type="button"

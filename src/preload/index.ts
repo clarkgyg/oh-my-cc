@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { IPC } from '../shared/ipc'
 import type {
   AppSettings,
@@ -24,7 +24,11 @@ const api: OhMyCcApi = {
     ipcRenderer.invoke(IPC.createSession, input) as Promise<SessionDetail>,
   getSession: (id: string) => ipcRenderer.invoke(IPC.getSession, id) as Promise<SessionDetail>,
   listSessions: () => ipcRenderer.invoke(IPC.listSessions) as Promise<SessionSummary[]>,
-  sendMessage: (id: string, text: string) => ipcRenderer.invoke(IPC.sendMessage, id, text) as Promise<void>,
+  sendMessage: (id: string, text: string, attachments?) =>
+    ipcRenderer.invoke(IPC.sendMessage, id, text, attachments) as Promise<void>,
+  // Electron removed File.path; this is the supported way for the renderer to
+  // obtain the absolute path of a file chosen through a file input.
+  getPathForFile: (file: File) => webUtils.getPathForFile(file),
   interrupt: (id: string) => ipcRenderer.invoke(IPC.interrupt, id) as Promise<void>,
   setPermissionMode: (id: string, mode: UiPermissionMode) =>
     ipcRenderer.invoke(IPC.setPermissionMode, id, mode) as Promise<SdkPermissionMode>,

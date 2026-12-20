@@ -37,6 +37,7 @@ import type {
   UiPermissionMode,
   UserEvent,
 } from '../../shared/types'
+import { parseAttachmentBlock, type AttachmentPayload, type UserAttachment } from '../../shared/attachments'
 import { toolLabel } from '../../shared/modes'
 import { detectGitBranch } from './git'
 import { isLocalSelectionSuperseded, resolveMetadatum } from './sessionMetadata'
@@ -450,8 +451,14 @@ export class SessionManager {
         }
         if (!Array.isArray(content)) return
         const textParts: string[] = []
+        const attachments: UserAttachment[] = []
         for (const block of content as Array<Record<string, any>>) {
           if (block.type === 'text' && typeof block.text === 'string') {
+            const parsed = parseAttachmentBlock(block.text)
+            if (parsed) {
+              attachments.push(parsed.attachment)
+              continue
+            }
             textParts.push(block.text)
           } else if (block.type === 'tool_result' && typeof block.tool_use_id === 'string') {
             const start = toolStarts.get(block.tool_use_id)
@@ -479,12 +486,14 @@ export class SessionManager {
             upsert(state, updated)
           }
         }
-        if (textParts.length > 0 && textParts.join('\n').trim()) {
+        const userText = textParts.join('\n')
+        if (userText.trim() || attachments.length > 0) {
           const event: UserEvent = {
             id: `user:${message.uuid}`,
             kind: 'user',
-            text: textParts.join('\n'),
+            text: userText,
             timestamp: now + messageIndex,
+            ...(attachments.length > 0 ? { attachments } : {}),
           }
           upsert(state, event)
         }
@@ -664,9 +673,10 @@ export class SessionManager {
     }
   }
 
-  async createSession(input: CreateSessionInput): Promise<SessionDetail> {
+  async createSession(input: CreateSessionInput, attachments: AttachmentPayload[] = []): Promise<SessionDetail> {
     const cwd = input.cwd?.trim()
-    const text = input.text?.trim()
+    const attachmentsList = Array.isArray(attachments) ? attachments : []
+    const text = input.text?.trim() || (attachmentsList.length > 0 ? '请查看以下附件。' : '')
     if (!cwd) throw new Error('请先选择项目文件夹。')
     if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error('所选工作目录不存在，请重新选择。')
     if (!text) throw new Error('请输入内容。')
@@ -710,18 +720,19 @@ export class SessionManager {
     this.emitSummary(id)
     this.deps.broadcast({ type: 'sessions', sessions: this.listSessions() })
 
-    await this.sendMessage(id, text)
+    await this.sendMessage(id, text, attachmentsList)
     return this.getDetail(id)
   }
 
-  async sendMessage(id: string, text: string): Promise<void> {
-    const trimmed = text.trim()
+  async sendMessage(id: string, text: string, attachments: AttachmentPayload[] = []): Promise<void> {
+    const attachmentsList = Array.isArray(attachments) ? attachments : []
+    const trimmed = text.trim() || (attachmentsList.length > 0 ? '请查看以下附件。' : '')
     if (!trimmed) throw new Error('请输入内容。')
     await this.ensureState(id)
     const summary = this.summaries.get(id)
     if (!summary) throw new Error('找不到这个会话。')
     const runtime = this.ensureRuntime(id)
-    runtime.send(trimmed)
+    runtime.send(trimmed, attachmentsList)
     const meta = this.ensureMeta(id)
     meta.updatedAt = Date.now()
     this.saveMeta()
