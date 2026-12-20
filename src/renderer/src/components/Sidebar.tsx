@@ -60,6 +60,7 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const [query, setQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const searchCloseTimerRef = useRef<number | null>(null)
   const [menuId, setMenuId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editValue, setEditValue] = useState('')
@@ -74,9 +75,22 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
   }, [searchOpen])
 
   const closeSearch = () => {
+    if (searchCloseTimerRef.current !== null) {
+      window.clearTimeout(searchCloseTimerRef.current)
+      searchCloseTimerRef.current = null
+    }
     setSearchOpen(false)
     setQuery('')
   }
+
+  useEffect(
+    () => () => {
+      if (searchCloseTimerRef.current !== null) {
+        window.clearTimeout(searchCloseTimerRef.current)
+      }
+    },
+    [],
+  )
 
   const canonicalWorkspaces = useMemo(
     () => mergeWorkspacePaths(settingsWorkspaces, settingsLastFolder ? [settingsLastFolder] : []),
@@ -202,6 +216,7 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
             <Search size={15} aria-hidden="true" />
             <input
               ref={searchInputRef}
+              autoFocus
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="搜索会话名称"
@@ -211,6 +226,18 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
                   event.preventDefault()
                   closeSearch()
                 }
+              }}
+              onBlur={() => {
+                if (searchCloseTimerRef.current !== null) {
+                  window.clearTimeout(searchCloseTimerRef.current)
+                }
+                // Let a click on a filtered session finish selecting it before
+                // the query is cleared and the row collapses.
+                searchCloseTimerRef.current = window.setTimeout(() => {
+                  searchCloseTimerRef.current = null
+                  if (document.activeElement === searchInputRef.current) return
+                  closeSearch()
+                }, 120)
               }}
             />
             <button
