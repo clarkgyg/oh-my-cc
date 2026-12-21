@@ -4473,6 +4473,27 @@ button.session-panel-row:focus-visible {
   margin-top: 8px;
 }
 
+.cli-update-actions {
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.cli-update-log {
+  margin: 8px 0 10px;
+  padding: 8px 10px;
+  max-height: 160px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elev-2);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .default-permission-field {
   margin-top: 14px;
 }

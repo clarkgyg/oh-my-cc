@@ -3,6 +3,8 @@ import { IPC } from '../shared/ipc'
 import type {
   AppSettings,
   BootstrapData,
+  ClaudeCliUpdateResult,
+  ClaudeCliUpdateStatus,
   ClaudeDefaultPermissionModeSetting,
   ClaudeRuntimeConfig,
   ContextUsageInfo,
@@ -78,6 +80,8 @@ const api: OhMyCcApi = {
     ipcRenderer.invoke(IPC.setClaudeBypassPermission, enabled) as Promise<void>,
   setClaudeTheme: (theme: 'light' | 'dark' | 'auto') =>
     ipcRenderer.invoke(IPC.setClaudeTheme, theme) as Promise<void>,
+  checkClaudeUpdate: () => ipcRenderer.invoke(IPC.checkClaudeUpdate) as Promise<ClaudeCliUpdateStatus>,
+  updateClaudeCli: () => ipcRenderer.invoke(IPC.updateClaudeCli) as Promise<ClaudeCliUpdateResult>,
   listFileReferences: (cwd: string, query: string) =>
     ipcRenderer.invoke(IPC.listFileReferences, cwd, query) as Promise<FileReferenceCandidate[]>,
   listSlashCommands: (cwd?: string) => ipcRenderer.invoke(IPC.listSlashCommands, cwd) as Promise<SlashCommandOption[]>,

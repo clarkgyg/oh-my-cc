@@ -57,7 +57,7 @@ pnpm start        # 运行构建产物
 - **运行控制**：停止按钮走 SDK `interrupt()`；运行中可继续输入纠正指令；侧栏和标题栏显示运行中、等待审批、出错等状态。
 - **变更审查**：从本会话成功的 Edit/Write 工具调用生成变更列表和 diff 抽屉（当前为工具记录推导，不是 `git diff`）。
 - **会话持久化与恢复**：自己维护归一化事件的 JSONL 日志；恢复对话使用 SDK session id / `resume`。也会列出本机 Claude Code 已有、且项目目录仍存在的会话；首次打开时通过 SDK 导入历史消息。
-- **本地设置与诊断**：可执行文件路径、版本、MCP 连接数、模型；设置里可手动填写 `claude.exe` 路径。
+- **本地设置与诊断**：可执行文件路径、版本、MCP 连接数、模型；设置里可手动填写 `claude.exe` 路径。设置 → 本机设置 → 关于 显示当前连接的 Claude Code CLI 版本；客户端启动时会自动向 npm registry 的 `@anthropic-ai/claude-code/latest` 检查是否有新版本，并提供“检查更新”和“更新”按钮（执行本机 CLI 的 `claude update`，显示输出并刷新版本/路径）。更新检查失败（如网络不可用）只显示错误，不影响正常使用。
 - **本机 Claude Code 配置为单一来源**：除手动 `claude.exe` 路径外，客户端不再自行维护可被 Claude Code 决定的配置。
   - 默认模型与实际生效 effort 取 SDK `getSettings().applied`；模型范围/顺序/名称/禁用项取 `availableModels`、`deniedModels`、`enforceAvailableModels`、`modelPicker`、`modelOverrides`；effort 可选级别按 `maxEffortLevel` 与 `modelSettings.<model>.maxEffortLevel` 收窄并钳制；`disableAutoMode` 决定自动模式是否可用。
   - 工作树默认基础分支取 `worktree.baseRef`（`fresh` 优先 origin 的 main/master，`head` 用当前分支/HEAD）；创建时应用 `worktree.symlinkDirectories`（目录 junction/symlink）和 `worktree.sparsePaths`（git sparse-checkout）。

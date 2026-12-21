@@ -2,6 +2,8 @@ import { create } from 'zustand'
 import type {
   AppSettings,
   BootstrapData,
+  ClaudeCliUpdateResult,
+  ClaudeCliUpdateStatus,
   ClaudeRuntimeConfig,
   CreateSessionInput,
   HostEvent,
@@ -29,6 +31,8 @@ interface AppState {
   sessions: SessionSummary[]
   settings: AppSettings
   claudeConfig: ClaudeRuntimeConfig | null
+  claudeUpdate: ClaudeCliUpdateStatus | null
+  claudeUpdateBusy: 'check' | 'update' | null
   runtime: BootstrapData['runtime']
   appVersion: string
   selectedId: string | null
@@ -59,6 +63,8 @@ interface AppState {
   refreshSessions: () => Promise<void>
   bumpDefaultPermissionRevision: () => void
   refreshClaudeConfig: (cwd?: string) => Promise<ClaudeRuntimeConfig | null>
+  checkClaudeUpdate: () => Promise<ClaudeCliUpdateStatus | null>
+  updateClaudeCli: () => Promise<ClaudeCliUpdateResult | null>
   toast: (message: string, tone?: ToastItem['tone']) => void
   dismissToast: (id: string) => void
   handleHostEvent: (event: HostEvent) => void
@@ -182,6 +188,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
     claudeExecutablePath: null,
   },
   claudeConfig: null,
+  claudeUpdate: null,
+  claudeUpdateBusy: null,
   runtime: { claudePath: null, claudeVersion: null },
   appVersion: '',
   selectedId: null,
@@ -220,6 +228,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         runtime: boot.runtime,
         appVersion: boot.appVersion,
       })
+      void get().checkClaudeUpdate()
     } catch (error) {
       set({ ready: true, initError: normalizeError(error) })
     }
@@ -250,6 +259,51 @@ export const useAppStore = create<AppState>()((set, get) => ({
       return config
     } catch {
       return null
+    }
+  },
+
+  async checkClaudeUpdate() {
+    if (get().claudeUpdateBusy === 'update') return get().claudeUpdate
+    set({ claudeUpdateBusy: 'check' })
+    try {
+      const status = await window.ohMyCc.checkClaudeUpdate()
+      set({ claudeUpdate: status })
+      return status
+    } catch (error) {
+      const runtime = get().runtime
+      const status: ClaudeCliUpdateStatus = {
+        ok: false,
+        checkedAt: Date.now(),
+        currentVersion: null,
+        cliVersion: runtime.claudeVersion,
+        latestVersion: null,
+        updateAvailable: false,
+        cliPath: runtime.claudePath,
+        error: normalizeError(error),
+      }
+      set({ claudeUpdate: status })
+      return status
+    } finally {
+      set({ claudeUpdateBusy: null })
+    }
+  },
+
+  async updateClaudeCli() {
+    if (get().claudeUpdateBusy) return null
+    set({ claudeUpdateBusy: 'update' })
+    try {
+      const result = await window.ohMyCc.updateClaudeCli()
+      set((state) => ({
+        claudeUpdate: result.status,
+        runtime: {
+          ...state.runtime,
+          ...(result.status.cliVersion !== undefined ? { claudeVersion: result.status.cliVersion } : {}),
+          ...(result.status.cliPath ? { claudePath: result.status.cliPath, error: undefined } : {}),
+        },
+      }))
+      return result
+    } finally {
+      set({ claudeUpdateBusy: null })
     }
   },
 

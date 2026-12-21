@@ -12,7 +12,7 @@
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
     "typecheck": "pnpm run typecheck:node && pnpm run typecheck:web",
-    "test": "node --import tsx --test tests/claudeConfig.test.ts tests/claudeSettings.test.ts tests/diffPatch.test.ts tests/fileReferences.test.ts tests/logger.test.ts tests/permissionMode.test.ts tests/sessionMetadata.test.ts tests/sessionPanelActivities.test.ts tests/sshService.test.ts tests/store.test.ts",
+    "test": "node --import tsx --test tests/claudeConfig.test.ts tests/claudeSettings.test.ts tests/claudeUpdate.test.ts tests/diffPatch.test.ts tests/fileReferences.test.ts tests/logger.test.ts tests/permissionMode.test.ts tests/sessionMetadata.test.ts tests/sessionPanelActivities.test.ts tests/sshService.test.ts tests/store.test.ts",
     "check": "pnpm run typecheck && pnpm test && pnpm run build",
     "spike": "node scripts/sdk-spike.mjs",
     "smoke:host": "tsx scripts/host-smoke.ts",

@@ -47,12 +47,18 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const defaultPermissionRevision = useAppStore((state) => state.defaultPermissionRevision)
   const bumpDefaultPermissionRevision = useAppStore((state) => state.bumpDefaultPermissionRevision)
   const claudeConfig = useAppStore((state) => state.claudeConfig)
+  const claudeUpdate = useAppStore((state) => state.claudeUpdate)
+  const claudeUpdateBusy = useAppStore((state) => state.claudeUpdateBusy)
+  const checkClaudeUpdate = useAppStore((state) => state.checkClaudeUpdate)
+  const updateClaudeCli = useAppStore((state) => state.updateClaudeCli)
 
   const [section, setSection] = useState<SettingsSection>('general')
   const [pathInput, setPathInput] = useState(settings.claudeExecutablePath ?? '')
   const [savingPath, setSavingPath] = useState(false)
   const [savingBypass, setSavingBypass] = useState(false)
   const [savingTheme, setSavingTheme] = useState(false)
+  const [cliUpdateLog, setCliUpdateLog] = useState('')
+  const [cliUpdateError, setCliUpdateError] = useState<string | null>(null)
   const [claudeDefaultMode, setClaudeDefaultMode] = useState<SdkPermissionMode>('default')
   const [savedClaudeDefaultMode, setSavedClaudeDefaultMode] = useState<SdkPermissionMode>('default')
   const [claudeDefaultMeta, setClaudeDefaultMeta] = useState<{
@@ -168,6 +174,53 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
       setSavingTheme(false)
     }
   }
+
+  const manualCheckClaudeUpdate = async () => {
+    setCliUpdateError(null)
+    setCliUpdateLog('')
+    const status = await checkClaudeUpdate()
+    if (!status) return
+    if (!status.ok) {
+      toast(status.error ?? '检查更新失败', 'error')
+    } else if (status.updateAvailable) {
+      toast(`发现新版本 ${status.latestVersion}`, 'info')
+    } else {
+      toast(`已是最新版本 ${status.latestVersion ?? status.currentVersion ?? ''}`.trim(), 'success')
+    }
+  }
+
+  const manualUpdateClaudeCli = async () => {
+    setCliUpdateError(null)
+    setCliUpdateLog('')
+    const result = await updateClaudeCli()
+    if (!result) return
+    if (result.output) setCliUpdateLog(result.output)
+    if (!result.ok) {
+      const message = result.error ?? (result.output || 'Claude Code CLI 更新失败。')
+      setCliUpdateError(message)
+      toast(message, 'error')
+    } else if (result.status.error) {
+      toast(result.status.error, 'info')
+    } else {
+      toast('Claude Code CLI 更新完成', 'success')
+    }
+  }
+
+  const cliUpdateStatusText = (() => {
+    if (claudeUpdateBusy === 'update') return '正在更新…'
+    if (claudeUpdateBusy === 'check') return '正在检查更新…'
+    if (!claudeUpdate) return '尚未检查'
+    if (!claudeUpdate.ok) return claudeUpdate.error ?? '检查更新失败'
+    if (!claudeUpdate.currentVersion) {
+      return claudeUpdate.latestVersion
+        ? `无法识别当前版本，最新版 ${claudeUpdate.latestVersion}`
+        : '无法识别当前版本'
+    }
+    if (claudeUpdate.updateAvailable) {
+      return `有新版本 ${claudeUpdate.latestVersion}（当前 ${claudeUpdate.currentVersion}）`
+    }
+    return `已是最新版本 ${claudeUpdate.latestVersion ?? claudeUpdate.currentVersion}`
+  })()
 
   const applyLocalDefaultMode = useCallback(
     (state: ClaudeDefaultPermissionModeSetting) => {
@@ -538,6 +591,34 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                     <span>版本</span>
                     <span>{appVersion}</span>
                   </div>
+                  <div className="setting-row setting-row-inline">
+                    <span>Claude Code CLI</span>
+                    <span>{runtime.claudeVersion ?? '未找到'}</span>
+                  </div>
+                  <div className="setting-row setting-row-inline">
+                    <span>更新状态</span>
+                    <span>{cliUpdateStatusText}</span>
+                  </div>
+                  <div className="field-actions cli-update-actions">
+                    <button
+                      type="button"
+                      className="ghost-button small"
+                      disabled={claudeUpdateBusy !== null}
+                      onClick={() => void manualCheckClaudeUpdate()}
+                    >
+                      {claudeUpdateBusy === 'check' ? '检查中…' : '检查更新'}
+                    </button>
+                    <button
+                      type="button"
+                      className="primary-button small"
+                      disabled={claudeUpdateBusy !== null || !runtime.claudePath}
+                      onClick={() => void manualUpdateClaudeCli()}
+                    >
+                      {claudeUpdateBusy === 'update' ? '更新中…' : '更新'}
+                    </button>
+                  </div>
+                  {cliUpdateError && <div className="inline-error">{cliUpdateError}</div>}
+                  {cliUpdateLog && <pre className="cli-update-log">{cliUpdateLog}</pre>}
                   <p className="muted">
                     oh-my-cc 仅在本机使用。会话记录保存在应用数据目录；Claude Code 自己的会话与配置仍由本机 Claude Code 管理。
                   </p>

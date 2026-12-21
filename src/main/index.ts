@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, safeStorage, shell } from 'electron'
+import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { IPC } from '../shared/ipc'
@@ -6,6 +7,8 @@ import type { AttachmentPayload } from '../shared/attachments'
 import type {
   AppSettings,
   BootstrapData,
+  ClaudeCliUpdateResult,
+  ClaudeCliUpdateStatus,
   ClaudeDefaultPermissionModeSetting,
   CreateSessionInput,
   DefaultPermissionMode,
@@ -14,6 +17,7 @@ import type {
   UiPermissionMode,
 } from '../shared/types'
 import { isSdkPermissionMode, PERMISSION_MODES, resolveDefaultUiPermissionMode } from '../shared/modes'
+import { isClaudeUpdateAvailable, parseClaudeVersion } from '../shared/claudeUpdate'
 import { resolveClaude, type ResolvedClaude } from './host/claude'
 import {
   claudeUserSettingsPath,
@@ -26,7 +30,7 @@ import { getGitWorkspaceInfo, resolveWorktreeDefaultBase } from './host/git'
 import { SessionManager } from './host/SessionManager'
 import { SshService } from './host/sshService'
 import { AppStore } from './host/store'
-import { getLogDirectory, initLogger, logDebug, logError, logInfo, logWarn } from './host/logger'
+import { getLogDirectory, initLogger, logDebug, logError, logInfo, logWarn, redactLogText } from './host/logger'
 
 let mainWindow: BrowserWindow | null = null
 let manager: SessionManager | null = null
@@ -285,6 +289,149 @@ async function refreshClaude(): Promise<void> {
         ? 'OH_MY_CC_CLAUDE_EXE'
         : 'auto',
   })
+}
+
+const CLAUDE_RELEASE_LATEST_URL = 'https://registry.npmjs.org/@anthropic-ai/claude-code/latest'
+const CLI_UPDATE_TIMEOUT_MS = 180_000
+
+function sanitizeCliOutput(raw: string): string {
+  const withoutAnsi = raw.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
+  return redactLogText(withoutAnsi).trim().slice(-8000)
+}
+
+async function fetchLatestClaudeCliVersion(): Promise<{
+  ok: boolean
+  version?: string
+  error?: string
+}> {
+  try {
+    const response = await fetch(CLAUDE_RELEASE_LATEST_URL, {
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(12_000),
+    })
+    if (!response.ok) return { ok: false, error: `更新服务返回 HTTP ${response.status}` }
+    const data = (await response.json()) as { version?: unknown }
+    const version = typeof data?.version === 'string' ? parseClaudeVersion(data.version) : null
+    if (!version) return { ok: false, error: '更新服务返回了无效的版本号' }
+    return { ok: true, version }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+async function checkClaudeCliUpdates(): Promise<ClaudeCliUpdateStatus> {
+  const cliVersion = claudeInfo.version
+  const cliPath = claudeInfo.path
+  const currentVersion = parseClaudeVersion(cliVersion)
+  const base: ClaudeCliUpdateStatus = {
+    ok: false,
+    checkedAt: Date.now(),
+    currentVersion,
+    cliVersion,
+    latestVersion: null,
+    updateAvailable: false,
+    cliPath,
+  }
+  if (!cliPath) return { ...base, error: '没有找到本地 Claude Code CLI。' }
+  const latest = await fetchLatestClaudeCliVersion()
+  if (!latest.ok || !latest.version) {
+    logWarn('claude', 'failed to check Claude Code CLI updates', { error: latest.error ?? 'unknown' })
+    return { ...base, error: `检查更新失败：${latest.error ?? '网络错误'}` }
+  }
+  const updateAvailable = isClaudeUpdateAvailable(latest.version, currentVersion)
+  const status: ClaudeCliUpdateStatus = {
+    ...base,
+    ok: true,
+    checkedAt: Date.now(),
+    latestVersion: latest.version,
+    updateAvailable,
+  }
+  logInfo('claude', 'checked for Claude Code CLI updates', {
+    currentVersion,
+    latestVersion: latest.version,
+    updateAvailable,
+  })
+  return status
+}
+
+function runClaudeCliUpdate(
+  exePath: string,
+): Promise<{ exitCode: number | null; output: string; error?: string }> {
+  return new Promise((resolve) => {
+    try {
+      execFile(
+        exePath,
+        ['update'],
+        {
+          encoding: 'utf8',
+          windowsHide: true,
+          timeout: CLI_UPDATE_TIMEOUT_MS,
+          maxBuffer: 8 * 1024 * 1024,
+        },
+        (error, stdout, stderr) => {
+          const output = sanitizeCliOutput(
+            `${typeof stdout === 'string' ? stdout : ''}${typeof stderr === 'string' && stderr ? `\n${stderr}` : ''}`,
+          )
+          const code = (error as { code?: unknown } | null)?.code
+          const exitCode = typeof code === 'number' ? code : error ? null : 0
+          if (error) {
+            resolve({
+              exitCode,
+              output,
+              error: error.killed ? 'Claude Code CLI 更新超时。' : error.message,
+            })
+          } else {
+            resolve({ exitCode, output })
+          }
+        },
+      )
+    } catch (error) {
+      resolve({
+        exitCode: null,
+        output: '',
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  })
+}
+
+async function updateClaudeCli(): Promise<ClaudeCliUpdateResult> {
+  const exePath = claudeInfo.path
+  if (!exePath) {
+    return {
+      ok: false,
+      exitCode: null,
+      output: '',
+      error: '没有找到本地 Claude Code CLI。',
+      status: await checkClaudeCliUpdates(),
+    }
+  }
+  logInfo('claude', 'running local Claude Code CLI update')
+  const startedAt = Date.now()
+  const run = await runClaudeCliUpdate(exePath)
+  // Package managers can replace the executable, so resolve path/version again.
+  await refreshClaude()
+  const status = await checkClaudeCliUpdates()
+  const ok = run.exitCode === 0 && !run.error
+  logInfo('claude', 'Claude Code CLI update finished', {
+    ok,
+    exitCode: run.exitCode,
+    durationMs: Date.now() - startedAt,
+    currentVersion: status.currentVersion,
+  })
+  if (!ok) {
+    logWarn('claude', 'Claude Code CLI update did not complete successfully', {
+      exitCode: run.exitCode,
+      error: run.error ?? null,
+    })
+  }
+  return {
+    ok,
+    exitCode: run.exitCode,
+    output: run.output,
+    ...(run.error ? { error: run.error } : {}),
+    status,
+  }
 }
 
 function preloadPath(): string {
@@ -622,6 +769,14 @@ function registerIpc(): void {
     writeClaudeUserTheme(theme)
     manager?.invalidateDefaultPermissionModeCache()
     logInfo('appearance', 'updated local Claude theme', { theme })
+  })
+
+  handleIpc(IPC.checkClaudeUpdate, async (): Promise<ClaudeCliUpdateStatus> => {
+    return checkClaudeCliUpdates()
+  })
+
+  handleIpc(IPC.updateClaudeCli, async (): Promise<ClaudeCliUpdateResult> => {
+    return updateClaudeCli()
   })
 
   handleIpc(IPC.listFileReferences, async (_event, cwd: string, query: string) => {

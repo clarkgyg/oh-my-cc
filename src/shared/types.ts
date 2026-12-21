@@ -393,6 +393,27 @@ export interface ClaudeDefaultPermissionModeSetting {
   error?: string
 }
 
+export interface ClaudeCliUpdateStatus {
+  ok: boolean
+  checkedAt: number
+  /** Current CLI version, normalized (for example `2.1.353`). */
+  currentVersion: string | null
+  /** Raw `claude --version` output. */
+  cliVersion: string | null
+  latestVersion: string | null
+  updateAvailable: boolean
+  cliPath: string | null
+  error?: string
+}
+
+export interface ClaudeCliUpdateResult {
+  ok: boolean
+  exitCode: number | null
+  output: string
+  error?: string
+  status: ClaudeCliUpdateStatus
+}
+
 export interface ClaudeModelSetting {
   effortLevel?: string
   maxEffortLevel?: string
@@ -493,6 +514,10 @@ export interface OhMyCcApi {
   setClaudeBypassPermission(enabled: boolean): Promise<void>
   /** Switch the app / local Claude Code user theme between light and dark. */
   setClaudeTheme(theme: 'light' | 'dark' | 'auto'): Promise<void>
+  /** Check whether a newer local Claude Code CLI release is available. */
+  checkClaudeUpdate(): Promise<ClaudeCliUpdateStatus>
+  /** Run the local Claude Code CLI's own `update` command. */
+  updateClaudeCli(): Promise<ClaudeCliUpdateResult>
   listFileReferences(cwd: string, query: string): Promise<FileReferenceCandidate[]>
   listSlashCommands(cwd?: string): Promise<SlashCommandOption[]>
   getGitWorkspaceInfo(cwd: string): Promise<GitWorkspaceInfo>
