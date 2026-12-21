@@ -4494,7 +4494,7 @@ button.session-panel-row:focus-visible {
 .default-permission-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 24px;
 }
 
 .default-permission-label {
@@ -4507,7 +4507,7 @@ button.session-panel-row:focus-visible {
   position: relative;
   display: inline-flex;
   align-items: center;
-  width: 196px;
+  width: 152px;
   max-width: 100%;
 }
 
