@@ -4493,22 +4493,20 @@ button.session-panel-row:focus-visible {
 
 .default-permission-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 24px;
 }
 
 .default-permission-label {
   color: var(--text-3);
   font-size: 11.5px;
-  line-height: 33px;
   white-space: nowrap;
 }
 
 .settings-mode-menu {
+  position: relative;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
+  align-items: center;
 }
 
 .settings-select-wrap {
@@ -4555,13 +4553,16 @@ button.session-panel-row:focus-visible {
 }
 
 .settings-permission-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 50;
   width: 304px;
-  max-width: 100%;
   padding: 6px;
   border: 1px solid #dfe3e9;
   border-radius: 14px;
   background: #ffffff;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 14px 40px rgba(15, 23, 42, 0.16);
 }
 
 .settings-select:hover:not(:disabled) {

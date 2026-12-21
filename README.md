@@ -51,7 +51,7 @@ pnpm start        # 运行构建产物
   - 新建会话的默认权限取本机 Claude Code 配置：通过 SDK 的设置解析读取 `user / project / local` 合并后的 `permissions.defaultMode`（按官方规则过滤仓库级提权项），没有配置时回落到“手动批准”。用户手动选择后以选择为准；新建会话时若未显式选择，主进程会再解析一次，避免首屏尚未取到默认值时的竞态。
   - “绕过权限”默认锁定，需在确认弹窗中明确启用后才能选择；可在设置里重新关闭。
   - 如果本机 Claude Code 默认就是 `bypassPermissions`，而应用设置尚未开启“绕过权限”，新会话会回落到“手动批准”并提示原因。若本机 Claude 配置显式为 `dontAsk`，新会话仍按 `dontAsk` 使用，设置页的触发按钮显示为“仅预批准”，但默认权限菜单只列出会话支持的五个模式，选择其他模式并保存即可覆盖。
-  - 设置 → 本机设置 → 权限 下有“默认会话权限”内联卡片菜单（五个模式：`default`、`acceptEdits`、`plan`、`auto`、`bypassPermissions`，每项带图标与说明，位于触发器下方并推开后续内容，不遮挡上方设置）和“保存默认权限”按钮：保存时原子写入本机 Claude Code 用户设置（默认 `~/.claude/settings.json`，尊重 `CLAUDE_CONFIG_DIR`）的 `permissions.defaultMode`，保留文件中其他键，设置文件损坏时拒绝覆盖；开启应用“允许选择绕过权限”前不能保存 `bypassPermissions`。主进程监听该设置文件并广播变化，外部修改后设置页、新建会话页默认值和主进程默认权限缓存会同步刷新。
+  - 设置 → 本机设置 → 权限 下有“默认会话权限”卡片菜单（五个模式：`default`、`acceptEdits`、`plan`、`auto`、`bypassPermissions`，每项带图标与说明）和“保存默认权限”按钮：菜单从触发器下方向下浮出、只遮挡下方文字，不改变后续内容的排版，也不遮挡上方设置；必要时设置内容会按需小幅滚动以完整显示菜单。保存时原子写入本机 Claude Code 用户设置（默认 `~/.claude/settings.json`，尊重 `CLAUDE_CONFIG_DIR`）的 `permissions.defaultMode`，保留文件中其他键，设置文件损坏时拒绝覆盖；开启应用“允许选择绕过权限”前不能保存 `bypassPermissions`。主进程监听该设置文件并广播变化，外部修改后设置页、新建会话页默认值和主进程默认权限缓存会同步刷新。
   - 模型未声明支持自动模式时，菜单中的“自动”置灰并说明原因；后端拒绝切换时会提示错误。
 - **权限审批**：`canUseTool` 请求渲染为卡片。Bash 显示命令、工作目录和涉及路径；Edit/Write 显示 diff 预览；支持“允许一次 / 始终允许 / 拒绝”。待审批请求不会超时自动允许，renderer 刷新后仍可从 Host 恢复。计划请求（`ExitPlanMode`）渲染为计划卡。
 - **运行控制**：停止按钮走 SDK `interrupt()`；运行中可继续输入纠正指令；侧栏和标题栏显示运行中、等待审批、出错等状态。

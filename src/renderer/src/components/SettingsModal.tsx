@@ -49,6 +49,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const selectedDefaultModeRef = useRef<SdkPermissionMode>('default')
   const [modeMenuOpen, setModeMenuOpen] = useState(false)
   const modeMenuRef = useRef<HTMLDivElement>(null)
+  const permissionMenuRef = useRef<HTMLDivElement>(null)
   const [restoringId, setRestoringId] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<SessionSummary | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -85,10 +86,24 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
     }
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
-    // The inline menu extends below the trigger; bring it fully into view in
-    // the scrollable settings body without covering the content above it.
+    // The menu overlays the content below the trigger; scroll the settings
+    // body just enough to reveal the whole panel when it extends past the
+    // visible area. (scrollIntoView ignores absolutely positioned children
+    // whose overflow is clipped by the scroller.)
     const frame = requestAnimationFrame(() => {
-      modeMenuRef.current?.scrollIntoView({ block: 'nearest' })
+      const menu = permissionMenuRef.current
+      const scroller = menu?.closest('.settings-body') as HTMLElement | null
+      if (!menu || !scroller) return
+      const menuRect = menu.getBoundingClientRect()
+      const scrollerRect = scroller.getBoundingClientRect()
+      const margin = 12
+      let delta = 0
+      if (menuRect.bottom > scrollerRect.bottom - margin) {
+        delta = menuRect.bottom - (scrollerRect.bottom - margin)
+      } else if (menuRect.top < scrollerRect.top + margin) {
+        delta = menuRect.top - (scrollerRect.top + margin)
+      }
+      if (delta !== 0) scroller.scrollTop += delta
     })
     return () => {
       cancelAnimationFrame(frame)
@@ -342,6 +357,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                         {modeMenuOpen && (
                           <div
                             id="default-permission-mode-menu"
+                            ref={permissionMenuRef}
                             className="settings-permission-menu"
                             role="listbox"
                             aria-labelledby="default-permission-label"
