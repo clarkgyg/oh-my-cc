@@ -3,9 +3,11 @@ import { createPortal } from 'react-dom'
 import {
   Archive,
   ArchiveRestore,
+  ChevronDown,
   FileText,
   RotateCcw,
   Settings as SettingsIcon,
+  ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react'
@@ -15,6 +17,7 @@ import { useAppStore } from '../store'
 import { basename, normalizeError, relativeTime } from '../lib/format'
 import { requestExpandWorkspace } from '../lib/workspaceEvents'
 import { DeleteSessionDialog } from './DeleteSessionDialog'
+import { ModeIcon } from './ModeMenu'
 
 type SettingsSection = 'general' | 'archive'
 
@@ -270,27 +273,44 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                     </span>
                   </label>
                   <div className="default-permission-field">
-                    <label className="field-label" htmlFor="default-permission-mode">
-                      默认会话权限
-                    </label>
-                    <select
-                      id="default-permission-mode"
-                      className="text-input"
-                      value={claudeDefaultMode}
-                      disabled={savingDefaultMode}
-                      onChange={(event) => {
-                        const next = event.target.value
-                        if (!isSdkPermissionMode(next)) return
-                        selectedDefaultModeRef.current = next
-                        setClaudeDefaultMode(next)
-                      }}
-                    >
-                      {SDK_PERMISSION_MODES.map((item) => (
-                        <option key={item} value={item}>
-                          {modeLabel(item)}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="default-permission-row">
+                      <label className="default-permission-label" htmlFor="default-permission-mode">
+                        默认会话权限
+                      </label>
+                      <div className="settings-select-wrap">
+                        <span className="settings-select-icon" aria-hidden="true">
+                          {claudeDefaultMode === 'dontAsk' ? (
+                            <ShieldCheck size={15} strokeWidth={1.8} />
+                          ) : (
+                            <ModeIcon mode={claudeDefaultMode} size={15} />
+                          )}
+                        </span>
+                        <select
+                          id="default-permission-mode"
+                          className="settings-select"
+                          value={claudeDefaultMode}
+                          disabled={savingDefaultMode}
+                          onChange={(event) => {
+                            const next = event.target.value
+                            if (!isSdkPermissionMode(next)) return
+                            selectedDefaultModeRef.current = next
+                            setClaudeDefaultMode(next)
+                          }}
+                        >
+                          {SDK_PERMISSION_MODES.map((item) => (
+                            <option key={item} value={item}>
+                              {modeLabel(item)}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown
+                          size={15}
+                          strokeWidth={2}
+                          className="settings-select-chevron"
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </div>
                     <p className="muted">
                       修改并保存会写入本机 Claude Code 用户设置（默认 <code>~/.claude/settings.json</code>）的 <code>permissions.defaultMode</code>；在外部修改该文件时，这里也会自动更新。新的会话会以此作为默认权限，Claude Code 项目级/本地设置仍可能覆盖它。
                     </p>
