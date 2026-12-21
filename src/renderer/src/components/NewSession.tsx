@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Sparkles } from 'lucide-react'
-import type { CreateSessionWorktreeInput, ModelOption, SdkPermissionMode } from '@shared/types'
+import type {
+  ClaudeRuntimeConfig,
+  CreateSessionWorktreeInput,
+  ModelOption,
+  SdkPermissionMode,
+} from '@shared/types'
+import { applyClaudeModelConfig, clampEffort } from '@shared/claudeConfig'
+import { resolveDefaultUiPermissionMode } from '@shared/modes'
 import { mergeWorkspacePaths } from '@shared/workspaces'
 import { useAppStore } from '../store'
 import { basename, normalizeError } from '../lib/format'
@@ -17,11 +24,15 @@ export function NewSession() {
   const sessions = useAppStore((state) => state.sessions)
   const runtime = useAppStore((state) => state.runtime)
   const createSession = useAppStore((state) => state.createSession)
-  const updateSettings = useAppStore((state) => state.updateSettings)
   const toast = useAppStore((state) => state.toast)
   const defaultPermissionRevision = useAppStore((state) => state.defaultPermissionRevision)
 
-  const [cwd, setCwd] = useState(settings.lastFolder ?? settings.workspaces[0] ?? '')
+  const [cwd, setCwd] = useState(
+    () =>
+      sessions.find((session) => !session.archived && session.cwd)?.cwd ??
+      sessions.find((session) => session.cwd)?.cwd ??
+      '',
+  )
   const [mode, setMode] = useState<SdkPermissionMode>('default')
   // Once the user picks a mode explicitly, later default-mode fetches must not overwrite it.
   const modeTouchedRef = useRef(false)
@@ -30,6 +41,7 @@ export function NewSession() {
   const [defaultEffort, setDefaultEffort] = useState<string | undefined>(undefined)
   const [models, setModels] = useState<ModelOption[]>([])
   const [modelsLoading, setModelsLoading] = useState(false)
+  const [claudeConfig, setClaudeConfig] = useState<ClaudeRuntimeConfig | null>(null)
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [worktree, setWorktree] = useState<CreateSessionWorktreeInput | null>(null)
@@ -42,12 +54,10 @@ export function NewSession() {
   const workspaces = useMemo(
     () =>
       mergeWorkspacePaths(
-        settings.workspaces,
-        settings.lastFolder ? [settings.lastFolder] : [],
         sessions.map((session) => session.cwd),
         cwd ? [cwd] : [],
       ),
-    [settings.workspaces, settings.lastFolder, sessions, cwd],
+    [sessions, cwd],
   )
 
   useEffect(() => {
@@ -65,14 +75,6 @@ export function NewSession() {
       }
     }
     setModelsLoading(true)
-    window.ohMyCc
-      .getDefaultEffort(cwd)
-      .then((value) => {
-        if (alive) setDefaultEffort(value ?? undefined)
-      })
-      .catch(() => {
-        // The default effort is only a slider starting position.
-      })
     window.ohMyCc
       .getModelCatalog(cwd)
       .then((list) => {
@@ -92,20 +94,24 @@ export function NewSession() {
     }
   }, [cwd, toast])
 
-  // Default permission follows the local Claude Code settings for this workspace.
-  // A revision bump means the settings file changed, so refresh without
-  // clobbering a mode the user just picked manually in the composer.
+  // Everything the composer shows as "default" comes from local Claude Code
+  // settings for the selected workspace. A revision bump means those settings
+  // changed on disk, so refresh without clobbering a manual permission pick.
   useEffect(() => {
     let alive = true
     if (!cwd) return () => { alive = false }
     window.ohMyCc
-      .getDefaultPermissionMode(cwd)
-      .then((result) => {
+      .getClaudeRuntimeConfig(cwd)
+      .then((config) => {
+        if (!alive) return
+        setClaudeConfig(config)
+        setDefaultEffort(config.effort ?? undefined)
         if (!alive || modeTouchedRef.current) return
+        const result = resolveDefaultUiPermissionMode(config.defaultPermissionMode, config.allowBypass)
         setMode(result.mode)
         if (result.fallbackReason === 'bypass-locked') {
           toast(
-            '本机 Claude Code 配置的默认权限是“绕过权限”，但应用设置尚未开启该模式；当前先使用“手动批准”。可在权限菜单中确认启用。',
+            '本机 Claude Code 配置的默认权限是“绕过权限”，但本机 Claude Code 尚未确认启用该模式；当前先使用“手动批准”。可在权限菜单中确认启用。',
             'info',
           )
         }
@@ -117,6 +123,27 @@ export function NewSession() {
       alive = false
     }
   }, [cwd, defaultPermissionRevision, toast])
+
+  const allowBypass = claudeConfig?.allowBypass ?? false
+  const bypassDisabled = claudeConfig?.bypassDisabled ?? false
+  const shownModels = useMemo(
+    () => applyClaudeModelConfig(models, claudeConfig),
+    [models, claudeConfig],
+  )
+  const activeModel = useMemo(
+    () => (model ? shownModels.find((item) => item.value === model) : undefined),
+    [shownModels, model],
+  )
+  const autoSupported =
+    claudeConfig?.disableAutoMode === true
+      ? false
+      : activeModel?.supportsAutoMode === false
+        ? false
+        : undefined
+  const appliedEffort = clampEffort(
+    claudeConfig?.effort ?? defaultEffort,
+    activeModel?.supportedEffortLevels,
+  )
 
   const pickFolder = async () => {
     try {
@@ -133,7 +160,6 @@ export function NewSession() {
   const selectWorkspace = (path: string) => {
     setCwd(path)
     setWorktree(null)
-    void updateSettings({ lastFolder: path })
   }
 
   const send = async () => {
@@ -201,7 +227,7 @@ export function NewSession() {
           placeholder="描述你想完成的任务…"
           onCycleMode={() => {
             modeTouchedRef.current = true
-            setMode(nextEnabledMode(mode === 'dontAsk' ? 'default' : mode, settings.allowBypassPermissions))
+            setMode(nextEnabledMode(mode === 'dontAsk' ? 'default' : mode, allowBypass, autoSupported))
           }}
           attachments={attachments}
           onAddAttachments={addFiles}
@@ -214,13 +240,16 @@ export function NewSession() {
                   modeTouchedRef.current = true
                   setMode(next)
                 }}
-                allowBypass={settings.allowBypassPermissions}
+                allowBypass={allowBypass}
+                bypassDisabled={bypassDisabled}
+                autoSupported={autoSupported}
               />
               <ModelMenu
-                models={models}
+                models={shownModels}
                 value={model}
+                actualModel={claudeConfig?.model ?? undefined}
                 effort={effort}
-                appliedEffort={defaultEffort}
+                appliedEffort={appliedEffort}
                 loading={modelsLoading}
                 disabled={!cwd}
                 onChange={(next) => setModel(next)}

@@ -36,17 +36,25 @@ interface ModeMenuProps {
   value: SdkPermissionMode | undefined
   onChange: (mode: UiPermissionMode) => void | Promise<void>
   allowBypass: boolean
+  /** Local Claude settings set `permissions.disableBypassPermissionsMode: disable`. */
+  bypassDisabled?: boolean
   autoSupported?: boolean
   disabled?: boolean
 }
 
-export function ModeMenu({ value, onChange, allowBypass, autoSupported, disabled }: ModeMenuProps) {
+export function ModeMenu({
+  value,
+  onChange,
+  allowBypass,
+  bypassDisabled = false,
+  autoSupported,
+  disabled,
+}: ModeMenuProps) {
   const [open, setOpen] = useState(false)
   const [confirmingBypass, setConfirmingBypass] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
-  const updateSettings = useAppStore((state) => state.updateSettings)
 
   const current = (value && value !== 'dontAsk' ? value : 'default') as UiPermissionMode
 
@@ -68,6 +76,7 @@ export function ModeMenu({ value, onChange, allowBypass, autoSupported, disabled
 
   const selectMode = async (mode: UiPermissionMode) => {
     if (mode === 'auto' && autoSupported === false) return
+    if (mode === 'bypassPermissions' && bypassDisabled) return
     if (mode === 'bypassPermissions' && !allowBypass) {
       setError(null)
       setOpen(false)
@@ -82,11 +91,9 @@ export function ModeMenu({ value, onChange, allowBypass, autoSupported, disabled
     setBusy(true)
     setError(null)
     try {
-      const saved = await updateSettings({ allowBypassPermissions: true })
-      if (!saved) {
-        setError('保存权限设置失败，未切换权限模式。')
-        return
-      }
+      await window.ohMyCc.setClaudeBypassPermission(true)
+      useAppStore.getState().bumpDefaultPermissionRevision()
+      void useAppStore.getState().refreshClaudeConfig()
       setConfirmingBypass(false)
       await onChange('bypassPermissions')
     } catch (err) {
@@ -121,6 +128,7 @@ export function ModeMenu({ value, onChange, allowBypass, autoSupported, disabled
           {PERMISSION_MODES.map((mode) => {
             const autoDisabled = mode.id === 'auto' && autoSupported === false
             const bypassLocked = mode.id === 'bypassPermissions' && !allowBypass
+            const bypassUnavailable = mode.id === 'bypassPermissions' && bypassDisabled
             const active = mode.id === current
             return (
               <button
@@ -128,8 +136,8 @@ export function ModeMenu({ value, onChange, allowBypass, autoSupported, disabled
                 type="button"
                 role="menuitemradio"
                 aria-checked={active}
-                disabled={autoDisabled}
-                className={`mode-option ${active ? 'is-active' : ''} ${autoDisabled ? 'is-disabled' : ''}`}
+                disabled={autoDisabled || bypassUnavailable}
+                className={`mode-option ${active ? 'is-active' : ''} ${autoDisabled || bypassUnavailable ? 'is-disabled' : ''}`}
                 onClick={() => void selectMode(mode.id)}
               >
                 <span className="mode-option-icon">
@@ -138,10 +146,18 @@ export function ModeMenu({ value, onChange, allowBypass, autoSupported, disabled
                 <span className="mode-option-text">
                   <span className="mode-option-label">
                     {mode.label}
-                    {bypassLocked && <span className="mode-lock">需先启用</span>}
+                    {bypassUnavailable ? (
+                      <span className="mode-lock">本机已禁用</span>
+                    ) : (
+                      bypassLocked && <span className="mode-lock">需先启用</span>
+                    )}
                   </span>
                   <span className="mode-option-desc">
-                    {autoDisabled ? '当前模型不支持自动模式' : mode.description}
+                    {bypassUnavailable
+                      ? '本机 Claude Code 已禁用绕过权限模式'
+                      : autoDisabled
+                        ? '当前模型或本机 Claude 设置不允许自动模式'
+                        : mode.description}
                   </span>
                 </span>
                 {active && <Check size={16} className="mode-check" />}
@@ -165,11 +181,11 @@ export function ModeMenu({ value, onChange, allowBypass, autoSupported, disabled
               </div>
               <h2 id="bypass-title">启用“绕过权限”？</h2>
               <p>
-                “绕过权限”模式下，Claude 会直接执行命令，<strong>连危险命令也不再询问</strong>。
+                  “绕过权限”模式下，Claude 会直接执行命令，<strong>连危险命令也不再询问</strong>。
                 只建议在隔离的沙箱或虚拟机里使用。
               </p>
               <p className="muted">
-                启用后，这个模式会出现在模式菜单里；你随时可以切回手动批准或接受编辑。
+                  启用后会写入本机 Claude Code 配置（skipDangerousModePermissionPrompt），Claude Code 本身也不再显示这项危险确认；你随时可以切回手动批准或接受编辑。
               </p>
               {error && <div className="inline-error">{error}</div>}
               <div className="modal-actions">

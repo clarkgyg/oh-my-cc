@@ -11,18 +11,17 @@ import type {
   DefaultPermissionMode,
   HostEvent,
   PermissionDecision,
-  SdkPermissionMode,
   UiPermissionMode,
 } from '../shared/types'
-import { mergeWorkspacePaths } from '../shared/workspaces'
 import { isSdkPermissionMode, PERMISSION_MODES, resolveDefaultUiPermissionMode } from '../shared/modes'
 import { resolveClaude, type ResolvedClaude } from './host/claude'
 import {
   claudeUserSettingsPath,
   readClaudeUserDefaultPermissionMode,
+  writeClaudeUserBypassConsent,
   writeClaudeUserDefaultPermissionMode,
 } from './host/claudeSettings'
-import { getGitWorkspaceInfo } from './host/git'
+import { getGitWorkspaceInfo, resolveWorktreeDefaultBase } from './host/git'
 import { SessionManager } from './host/SessionManager'
 import { SshService } from './host/sshService'
 import { AppStore } from './host/store'
@@ -199,8 +198,16 @@ function assertPermissionMode(mode: unknown): asserts mode is UiPermissionMode {
   if (typeof mode !== 'string' || !UI_PERMISSION_MODES.has(mode)) {
     throw new Error('不支持的权限模式。')
   }
-  if (mode === 'bypassPermissions' && !settings.allowBypassPermissions) {
-    throw new Error('“绕过权限”模式尚未在设置中启用。')
+}
+
+async function assertBypassAllowed(cwd?: string): Promise<void> {
+  if (!manager) return
+  const policy = await manager.getClaudeBypassPolicy(cwd)
+  if (policy.bypassDisabled) {
+    throw new Error('本机 Claude Code 已禁用“绕过权限”模式（permissions.disableBypassPermissionsMode）。')
+  }
+  if (!policy.allowBypass) {
+    throw new Error('“绕过权限”需要先在本机 Claude Code 中确认启用；请在权限菜单或设置中确认。')
   }
 }
 
@@ -400,8 +407,9 @@ function registerRendererErrorLogging(): void {
 }
 
 async function resolveDefaultPermissionMode(cwd?: string): Promise<DefaultPermissionMode> {
-  const rawMode = manager ? await manager.getDefaultPermissionMode(cwd) : null
-  const resolved = resolveDefaultUiPermissionMode(rawMode, settings.allowBypassPermissions)
+  const defaults = manager ? await manager.getClaudePermissionDefaults(cwd) : null
+  const rawMode = defaults?.defaultMode ?? null
+  const resolved = resolveDefaultUiPermissionMode(rawMode, defaults?.allowBypass ?? false)
   const result: DefaultPermissionMode = {
     mode: resolved.mode,
     rawMode,
@@ -439,19 +447,11 @@ function registerIpc(): void {
   handleIpc(IPC.chooseFolder, async (): Promise<string | null> => {
     const options: Electron.OpenDialogOptions = {
       title: '选择项目文件夹',
-      defaultPath: settings.lastFolder ?? undefined,
       properties: ['openDirectory', 'createDirectory'],
     }
     const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
     if (result.canceled || result.filePaths.length === 0) return null
     const chosen = result.filePaths[0]
-    settings = {
-      ...settings,
-      lastFolder: chosen,
-      workspaces: mergeWorkspacePaths(settings.workspaces, [chosen]),
-    }
-    manager?.getStore().saveSettings(settings)
-    sendEvent({ type: 'settings', settings })
     logInfo('settings', 'workspace folder chosen', { folder: chosen })
     return chosen
   })
@@ -461,27 +461,15 @@ function registerIpc(): void {
   handleIpc(IPC.updateSettings, async (_event, patch: Partial<AppSettings>): Promise<AppSettings> => {
     settings = {
       ...settings,
-      ...patch,
-      allowBypassPermissions:
-        typeof patch.allowBypassPermissions === 'boolean'
-          ? patch.allowBypassPermissions
-          : settings.allowBypassPermissions,
       claudeExecutablePath:
         patch.claudeExecutablePath !== undefined ? patch.claudeExecutablePath : settings.claudeExecutablePath,
-      lastFolder: patch.lastFolder !== undefined ? patch.lastFolder : settings.lastFolder,
-      workspaces:
-        patch.workspaces !== undefined
-          ? mergeWorkspacePaths(Array.isArray(patch.workspaces) ? patch.workspaces : [])
-          : settings.workspaces,
     }
     manager?.getStore().saveSettings(settings)
     await refreshClaude()
     sendEvent({ type: 'settings', settings })
     logInfo('settings', 'settings updated', {
       changed: Object.keys(patch),
-      allowBypassPermissions: settings.allowBypassPermissions,
       claudeExecutablePath: settings.claudeExecutablePath,
-      workspaces: settings.workspaces.length,
     })
     return settings
   })
@@ -524,15 +512,9 @@ function registerIpc(): void {
       })
     } else {
       assertPermissionMode(permissionMode)
+      if (permissionMode === 'bypassPermissions') await assertBypassAllowed(input.cwd)
     }
     const detail = await manager.createSession({ ...input, permissionMode }, input.attachments ?? [])
-    settings = {
-      ...settings,
-      lastFolder: input.cwd,
-      workspaces: mergeWorkspacePaths(settings.workspaces, [input.cwd]),
-    }
-    manager.getStore().saveSettings(settings)
-    sendEvent({ type: 'settings', settings })
     return detail
   })
 
@@ -564,6 +546,7 @@ function registerIpc(): void {
   handleIpc(IPC.setPermissionMode, async (_event, id: string, mode: UiPermissionMode) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     assertPermissionMode(mode)
+    if (mode === 'bypassPermissions') await assertBypassAllowed(manager.getSessionCwd(id))
     return manager.setPermissionMode(id, mode)
   })
 
@@ -592,6 +575,11 @@ function registerIpc(): void {
     return resolveDefaultPermissionMode(cwd)
   })
 
+  handleIpc(IPC.getClaudeRuntimeConfig, async (_event, cwd?: string) => {
+    if (!manager) throw new Error('Host 尚未初始化。')
+    return manager.getClaudeRuntimeConfig(cwd)
+  })
+
   handleIpc(IPC.getClaudeDefaultPermissionMode, async (): Promise<ClaudeDefaultPermissionModeSetting> => {
     return readClaudeUserDefaultPermissionMode()
   })
@@ -600,14 +588,33 @@ function registerIpc(): void {
     IPC.setClaudeDefaultPermissionMode,
     async (_event, mode: unknown): Promise<ClaudeDefaultPermissionModeSetting> => {
       if (!isSdkPermissionMode(mode)) throw new Error('不支持的权限模式。')
-      if (mode === 'bypassPermissions' && !settings.allowBypassPermissions) {
-        throw new Error('请先开启“允许选择绕过权限”模式，再保存这个默认权限。')
+      if (mode === 'bypassPermissions') {
+        const policy = manager ? await manager.getClaudeBypassPolicy(undefined) : null
+        if (policy?.bypassDisabled) {
+          throw new Error('本机 Claude Code 已禁用“绕过权限”模式，无法保存该默认权限。')
+        }
+        if (!policy?.allowBypass) {
+          throw new Error('请先在本机 Claude Code 中确认启用“绕过权限”，再保存这个默认权限。')
+        }
       }
-      const next = writeClaudeUserDefaultPermissionMode(mode as SdkPermissionMode)
+      const next = writeClaudeUserDefaultPermissionMode(mode)
       manager?.invalidateDefaultPermissionModeCache()
       return next
     },
   )
+
+  handleIpc(IPC.setClaudeBypassPermission, async (_event, enabled: unknown): Promise<void> => {
+    if (typeof enabled !== 'boolean') throw new Error('无效的绕过权限开关。')
+    if (enabled) {
+      const policy = manager ? await manager.getClaudeBypassPolicy(undefined) : null
+      if (policy?.bypassDisabled) {
+        throw new Error('本机 Claude Code 已禁用“绕过权限”模式（permissions.disableBypassPermissionsMode）。')
+      }
+    }
+    writeClaudeUserBypassConsent(enabled)
+    manager?.invalidateDefaultPermissionModeCache()
+    logInfo('permission', 'updated local Claude bypass consent', { enabled })
+  })
 
   handleIpc(IPC.listFileReferences, async (_event, cwd: string, query: string) => {
     if (!manager) throw new Error('Host 尚未初始化。')
@@ -620,7 +627,13 @@ function registerIpc(): void {
   })
 
   handleIpc(IPC.getGitWorkspaceInfo, async (_event, cwd: string) => {
-    return getGitWorkspaceInfo(cwd)
+    const info = await getGitWorkspaceInfo(cwd)
+    if (!manager || !info.isGit) return info
+    const worktree = await manager.getClaudeWorktreeSettings(cwd)
+    return {
+      ...info,
+      defaultWorktreeBase: resolveWorktreeDefaultBase(info, worktree?.baseRef),
+    }
   })
 
   handleIpc(IPC.readImageAttachment, async (_event, target: string): Promise<string | null> => {
@@ -758,9 +771,7 @@ app.whenReady().then(async () => {
   const dataDir = dataDirectory
   settings = new AppStore(dataDir).loadSettings()
   logInfo('startup', 'settings loaded', {
-    allowBypassPermissions: settings.allowBypassPermissions,
     claudeExecutablePath: settings.claudeExecutablePath,
-    workspaces: settings.workspaces.length,
   })
   await refreshClaude()
   let safeStorageAvailable = false

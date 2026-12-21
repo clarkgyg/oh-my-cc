@@ -74,6 +74,39 @@ export function readClaudeUserDefaultPermissionMode(): ClaudeDefaultPermissionMo
   }
 }
 
+function updateClaudeUserSettings(run: (root: JsonObject) => void, label: string): void {
+  const result = readSettingsFile()
+  const file = result.file
+  if (result.parseError) {
+    logWarn('claude', 'refusing to overwrite an unreadable local Claude settings file', {
+      file: path.basename(file),
+      error: result.parseError,
+    })
+    throw new Error('本机 Claude Code 设置文件无法解析，已取消保存，未修改文件。')
+  }
+  const root: JsonObject = result.value ? { ...result.value } : {}
+  run(root)
+  const temporary = `${file}.oh-my-cc-${process.pid}-${Date.now()}.tmp`
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(temporary, `${JSON.stringify(root, null, 2)}\n`, 'utf8')
+    fs.renameSync(temporary, file)
+  } catch (error) {
+    try {
+      if (fs.existsSync(temporary)) fs.unlinkSync(temporary)
+    } catch {
+      // Best-effort cleanup only.
+    }
+    logError('claude', `failed to save local Claude settings (${label})`, error, {
+      file: path.basename(file),
+    })
+    throw error
+  }
+  logInfo('claude', `saved local Claude settings (${label})`, {
+    file: path.basename(file),
+  })
+}
+
 /**
  * Write `permissions.defaultMode` into the local Claude Code user settings,
  * preserving every other key. Refuses to overwrite a file that is not valid
@@ -83,43 +116,26 @@ export function writeClaudeUserDefaultPermissionMode(
   mode: SdkPermissionMode,
 ): ClaudeDefaultPermissionModeSetting {
   if (!isSdkPermissionMode(mode)) throw new Error('不支持的权限模式。')
-  const result = readSettingsFile()
-  const file = result.file
-  if (result.parseError) {
-    logWarn('permission', 'refusing to overwrite an unreadable local Claude settings file', {
-      file: path.basename(file),
-      error: result.parseError,
-    })
-    throw new Error('本机 Claude Code 设置文件无法解析，已取消保存，未修改文件。')
-  }
-  const root: JsonObject = result.value ? { ...result.value } : {}
-  const existingPermissions = root.permissions
-  if (existingPermissions !== undefined && !isPlainObject(existingPermissions)) {
-    throw new Error('本机 Claude Code 设置中的 permissions 字段格式无效，已取消保存，未修改文件。')
-  }
-  const permissions: JsonObject = existingPermissions ? { ...existingPermissions } : {}
-  permissions.defaultMode = mode
-  const next: JsonObject = { ...root, permissions }
-  const temporary = `${file}.oh-my-cc-${process.pid}-${Date.now()}.tmp`
-  try {
-    fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.writeFileSync(temporary, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
-    fs.renameSync(temporary, file)
-  } catch (error) {
-    try {
-      if (fs.existsSync(temporary)) fs.unlinkSync(temporary)
-    } catch {
-      // Best-effort cleanup only.
+  updateClaudeUserSettings((root) => {
+    const existingPermissions = root.permissions
+    if (existingPermissions !== undefined && !isPlainObject(existingPermissions)) {
+      throw new Error('本机 Claude Code 设置中的 permissions 字段格式无效，已取消保存，未修改文件。')
     }
-    logError('permission', 'failed to save local Claude default permission mode', error, {
-      file: path.basename(file),
-      mode,
-    })
-    throw error
-  }
-  logInfo('permission', 'saved local Claude default permission mode', {
-    file: path.basename(file),
-    mode,
-  })
+    const permissions: JsonObject = existingPermissions ? { ...existingPermissions } : {}
+    permissions.defaultMode = mode
+    root.permissions = permissions
+  }, `defaultMode=${mode}`)
   return { mode, configured: true }
+}
+
+/**
+ * Claude Code records whether the user accepted the bypass-permissions
+ * warning in `skipDangerousModePermissionPrompt`. The app uses the same flag
+ * as its bypass consent instead of keeping a separate setting.
+ */
+export function writeClaudeUserBypassConsent(enabled: boolean): void {
+  updateClaudeUserSettings((root) => {
+    if (enabled) root.skipDangerousModePermissionPrompt = true
+    else delete root.skipDangerousModePermissionPrompt
+  }, `skipDangerousModePermissionPrompt=${enabled}`)
 }

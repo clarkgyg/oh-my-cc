@@ -4,6 +4,7 @@ import type {
   AppSettings,
   BootstrapData,
   ClaudeDefaultPermissionModeSetting,
+  ClaudeRuntimeConfig,
   ContextUsageInfo,
   CreateSessionInput,
   DefaultPermissionMode,
@@ -67,10 +68,14 @@ const api: OhMyCcApi = {
     ipcRenderer.invoke(IPC.getDefaultEffort, cwd) as Promise<string | null>,
   getDefaultPermissionMode: (cwd?: string) =>
     ipcRenderer.invoke(IPC.getDefaultPermissionMode, cwd) as Promise<DefaultPermissionMode>,
+  getClaudeRuntimeConfig: (cwd?: string) =>
+    ipcRenderer.invoke(IPC.getClaudeRuntimeConfig, cwd) as Promise<ClaudeRuntimeConfig>,
   getClaudeDefaultPermissionMode: () =>
     ipcRenderer.invoke(IPC.getClaudeDefaultPermissionMode) as Promise<ClaudeDefaultPermissionModeSetting>,
   setClaudeDefaultPermissionMode: (mode: SdkPermissionMode) =>
     ipcRenderer.invoke(IPC.setClaudeDefaultPermissionMode, mode) as Promise<ClaudeDefaultPermissionModeSetting>,
+  setClaudeBypassPermission: (enabled: boolean) =>
+    ipcRenderer.invoke(IPC.setClaudeBypassPermission, enabled) as Promise<void>,
   listFileReferences: (cwd: string, query: string) =>
     ipcRenderer.invoke(IPC.listFileReferences, cwd, query) as Promise<FileReferenceCandidate[]>,
   listSlashCommands: (cwd?: string) => ipcRenderer.invoke(IPC.listSlashCommands, cwd) as Promise<SlashCommandOption[]>,

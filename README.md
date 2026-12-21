@@ -41,7 +41,7 @@ pnpm start        # 运行构建产物
   - **归档管理**：展示已归档会话列表（标题、所属工作区、归档时间），每项提供“还原”和“删除”。还原会取消归档并回到左侧工作区（必要时自动展开所在工作区）；删除沿用物理删除流程并二次确认，不可撤销。归档后的会话只在这里显示，不再出现在左侧工作区；侧栏底部原来的“已归档”入口已移除。
 - **Git 分支显示**：主会话标题栏和左侧会话项只在工作目录确实位于 Git 工作树、且 HEAD 指向有效命名分支时显示分支。左侧会话项的更新时间（或运行/审批/出错状态）在标题行右对齐，分支图标与名称显示在标题下方左对齐。非 Git 目录和 detached HEAD 不显示；不信任 SDK 元数据里的 `HEAD` 占位值。
 - **新建会话**：选择文件夹、权限模式、模型（可跟随本机配置，或从本机枚举中选择）；启动后仍可在输入框下方切换模型。
-- **新建会话的工作区下拉**：点击文件夹按钮不再直接弹出目录选择器，而是打开类似 DSH 的工作区菜单：可搜索并切换已添加的工作区；列表也会包含现有会话所在的项目目录。最后一项“添加工作区…”会打开目录选择器，选择后自动加入 `settings.workspaces` 并设为当前工作区；上次选择持久化为 `lastFolder`，首次启动会从旧 `lastFolder` 自动迁移一个工作区。
+- **新建会话的工作区下拉**：点击文件夹按钮不再直接弹出目录选择器，而是打开类似 DSH 的工作区菜单：可搜索并切换本机 Claude Code 会话记录里的项目目录（以及当前选择的目录）。最后一项“添加工作区…”会打开目录选择器并设为当前会话目录；产生 Claude 会话后该目录会随会话记录保留，尚未使用的空目录不会持久保存。
 - **本机模型枚举选择**：新建会话和会话输入区都从本机 Claude Code 的 `supportedModels()` 读取模型列表（按工作目录查询并缓存），不硬编码模型名。即使历史会话尚未启动 runtime，也可以打开模型菜单选择；选择会持久化为 `requestedModel`，新建会话传给 SDK，已有会话通过 `setModel()` 生效。
 - **推理等级**：模型菜单底部固定显示“推理等级”区，是一个从左到右的滑块，刻度直接使用本机 Claude Code 对当前模型返回的 `supportedEffortLevels` 英文枚举值（本机为 `low / medium / high / xhigh / max`），不再翻译成中文；刻度下方的蓝条和圆点表示当前档位。滑块起点取本机 Claude Code 的默认生效等级（`getSettings().applied.effort`，新建会话由 `getDefaultEffort` IPC 读取），拖动/点击/键盘方向键会即时切换并持久化为 `requestedEffort`：新建会话通过 SDK 的 `effort` 选项传入，续聊通过 `applyFlagSettings({ effortLevel })` 生效，切换模型后会自动重新应用；实际生效等级读取自 `getSettings().applied.effort`（含模型默认与钳制），并显示在模型按钮上的等级徽标里（如 `deepseek-v4-1-flash-261214 · max`）。菜单打开时无需滚动即可看到滑块。
 - **上传附件**：新建会话和续聊输入框右下角都有回形针按钮，可一次选择多个文件；也可只发附件（自动补一句“请查看以下附件。”）。待发送区域的图片显示无文字的方形缩略图，不展示文件名和大小，点击缩略图在灯箱中查看原图，点击右上角 × 移除；其他附件仍显示文件名、类型和大小。已发送的用户消息里，图片同样显示缩略图并可点击查看原图（优先读取本机原路径的完整分辨率，原文件不可读时回落到缩略图），非图片附件显示文件标签。图片（PNG/JPG/GIF/WebP，≤ 20 MB）作为原生图片内容发送，PDF（≤ 32 MB）作为原生文档内容发送，UTF-8 文本/代码（≤ 256 KB）内联并带文件名标记；其他二进制或过大的文本以本机路径提示由 Claude 用工具读取。事件缓存保存图片的小尺寸缩略图 data URL 与原图本地路径（供历史缩略图与预览）、以及文件名/类型/大小等元数据，不复制原图文件；缺少缓存时会从 Claude Code 转录重建附件列表。
@@ -49,19 +49,25 @@ pnpm start        # 运行构建产物
 - **会话时间线**：用户消息（可带附件标签）、流式正文、可折叠思考过程、工具调用卡片（读/写/命令/搜索等）、ANSI 终端输出、错误、本轮耗时。发送消息后到首个可见内容（思考或正文）到达前，立即显示“正在思考”占位（星芒呼吸 + 三点波浪，支持 `prefers-reduced-motion`），随后由真实思考块/正文无缝替换；前台工具执行和等待审批期间不显示该占位。思考过程标题与其下方的工具调用卡片左对齐，避免工具卡片比思考过程标题更靠左；助手消息、结果行等保持原来的位置。支持 Markdown、GFM 表格和 Shiki 代码高亮。
 - **五种权限模式**：手动批准、接受编辑、计划模式、自动、绕过权限。菜单样式和说明对齐官方；`Shift+Tab` 循环切换；模式由 SDK 真实执行。
   - 新建会话的默认权限取本机 Claude Code 配置：通过 SDK 的设置解析读取 `user / project / local` 合并后的 `permissions.defaultMode`（按官方规则过滤仓库级提权项），没有配置时回落到“手动批准”。用户手动选择后以选择为准；新建会话时若未显式选择，主进程会再解析一次，避免首屏尚未取到默认值时的竞态。
-  - “绕过权限”默认锁定，需在确认弹窗中明确启用后才能选择；可在设置里重新关闭。
-  - 如果本机 Claude Code 默认就是 `bypassPermissions`，而应用设置尚未开启“绕过权限”，新会话会回落到“手动批准”并提示原因。若本机 Claude 配置显式为 `dontAsk`，新会话仍按 `dontAsk` 使用，设置页的触发按钮显示为“仅预批准”，但默认权限菜单只列出会话支持的五个模式，选择其他模式并保存即可覆盖。
-  - 设置 → 本机设置 → 权限 下有“默认会话权限”卡片菜单（五个模式：`default`、`acceptEdits`、`plan`、`auto`、`bypassPermissions`，每项带图标与说明）和“保存默认权限”按钮：菜单从触发器下方向下浮出、只遮挡下方文字，不改变后续内容的排版，也不遮挡上方设置；必要时设置内容会按需小幅滚动以完整显示菜单。保存时原子写入本机 Claude Code 用户设置（默认 `~/.claude/settings.json`，尊重 `CLAUDE_CONFIG_DIR`）的 `permissions.defaultMode`，保留文件中其他键，设置文件损坏时拒绝覆盖；开启应用“允许选择绕过权限”前不能保存 `bypassPermissions`。主进程监听该设置文件并广播变化，外部修改后设置页、新建会话页默认值和主进程默认权限缓存会同步刷新。
-  - 模型未声明支持自动模式时，菜单中的“自动”置灰并说明原因；后端拒绝切换时会提示错误。
+  - “绕过权限”是否可用由本机 Claude Code 配置决定：`skipDangerousModePermissionPrompt` 记录用户是否已确认绕过权限，`permissions.disableBypassPermissionsMode: disable` 表示彻底禁用。应用不再自己保存“允许选择绕过权限”开关；在权限菜单确认会写入 `skipDangerousModePermissionPrompt`，设置 → 本机设置 → 权限 的复选框也会读/写同一字段。
+  - 如果本机 Claude Code 默认就是 `bypassPermissions`，但尚未确认绕过权限，新会话会回落到“手动批准”并提示原因。若本机 Claude 配置显式为 `dontAsk`，新会话仍按 `dontAsk` 使用，设置页的触发按钮显示为“仅预批准”，但默认权限菜单只列出会话支持的五个模式，选择其他模式并保存即可覆盖。
+  - 设置 → 本机设置 → 权限 下有“默认会话权限”卡片菜单（五个模式：`default`、`acceptEdits`、`plan`、`auto`、`bypassPermissions`，每项带图标与说明）和“保存默认权限”按钮：菜单从触发器下方向下浮出、只遮挡下方文字，不改变后续内容的排版，也不遮挡上方设置；必要时设置内容会按需小幅滚动以完整显示菜单。保存时原子写入本机 Claude Code 用户设置（默认 `~/.claude/settings.json`，尊重 `CLAUDE_CONFIG_DIR`）的 `permissions.defaultMode`，保留文件中其他键，设置文件损坏时拒绝覆盖；未确认绕过权限前不能保存 `bypassPermissions`。主进程监听该设置文件并广播变化，外部修改后设置页、新建会话页默认值和主进程默认权限缓存会同步刷新。
+  - 模型未声明支持自动模式、或本机 Claude 设置 `disableAutoMode: disable` 时，菜单中的“自动”置灰并说明原因；后端拒绝切换时会提示错误。
 - **权限审批**：`canUseTool` 请求渲染为卡片。Bash 显示命令、工作目录和涉及路径；Edit/Write 显示 diff 预览；支持“允许一次 / 始终允许 / 拒绝”。待审批请求不会超时自动允许，renderer 刷新后仍可从 Host 恢复。计划请求（`ExitPlanMode`）渲染为计划卡。
 - **运行控制**：停止按钮走 SDK `interrupt()`；运行中可继续输入纠正指令；侧栏和标题栏显示运行中、等待审批、出错等状态。
 - **变更审查**：从本会话成功的 Edit/Write 工具调用生成变更列表和 diff 抽屉（当前为工具记录推导，不是 `git diff`）。
 - **会话持久化与恢复**：自己维护归一化事件的 JSONL 日志；恢复对话使用 SDK session id / `resume`。也会列出本机 Claude Code 已有、且项目目录仍存在的会话；首次打开时通过 SDK 导入历史消息。
 - **本地设置与诊断**：可执行文件路径、版本、MCP 连接数、模型；设置里可手动填写 `claude.exe` 路径。
+- **本机 Claude Code 配置为单一来源**：除手动 `claude.exe` 路径外，客户端不再自行维护可被 Claude Code 决定的配置。
+  - 默认模型与实际生效 effort 取 SDK `getSettings().applied`；模型范围/顺序/名称/禁用项取 `availableModels`、`deniedModels`、`enforceAvailableModels`、`modelPicker`、`modelOverrides`；effort 可选级别按 `maxEffortLevel` 与 `modelSettings.<model>.maxEffortLevel` 收窄并钳制；`disableAutoMode` 决定自动模式是否可用。
+  - 工作树默认基础分支取 `worktree.baseRef`（`fresh` 优先 origin 的 main/master，`head` 用当前分支/HEAD）；创建时应用 `worktree.symlinkDirectories`（目录 junction/symlink）和 `worktree.sparsePaths`（git sparse-checkout）。
+  - `@` 文件引用按 `respectGitignore` 过滤（默认 true，遵循 `.gitignore`），配置 `fileSuggestion: { type: 'command' }` 时用该命令输出替代内置候选；`fileSuggestion` 失败时回退内置扫描。
+  - 工作区列表与新建会话的默认目录来自本机 Claude Code 会话记录里的 cwd，不再在 `settings.json` 保存 `workspaces / lastFolder`；手动选择但尚未产生 Claude 会话的空目录不会被持久记住。
+  - 渲染界面按 Claude `theme` 切换浅色/深色（`auto` 跟随系统），按 `prefersReducedMotion` 关闭动效；`outputStyle`、`language`、`alwaysThinkingEnabled`、`fastMode` 由 Claude Code 运行时直接读取生效，客户端不再覆盖或另存。
 - **主进程日志**：`<数据目录>/logs/main-YYYY-MM-DD.log` 分 `error / warn / info / debug` 四级，默认只写 `info` 及以上；`OH_MY_CC_DEBUG=1`（或 `logger.setLevel('debug')`）时额外写入 `debug`：Claude Code stderr、未处理的 SDK 消息类型、SDK 查询/模型列表读取失败、Git 分支与工作区探测及非超时失败、SSH 命令请求/目录列表等调试细节。`info` 记录：
   - 启动环境（版本、数据目录重定位与迁移的复制/跳过/失败清单、`OH_MY_CC_*` 变量是否生效）、窗口创建与就绪耗时、second-instance、单实例锁退出；
   - 主进程 `uncaughtException` / `unhandledRejection`、渲染进程未捕获异常与未处理 rejection（`[renderer]`）、`render-process-gone`、`unresponsive`、`child-process-gone`、页面加载/预加载失败、IPC handler 异常（通道名、清洗后的错误）与超过 2 秒的慢 IPC 警告；
-  - 设置变更（`claudeExecutablePath`、`allowBypassPermissions` 等）、`settings.json` / `sessions.json` 读取失败与 `.bak` 回退、写入/备份/原子 rename 失败、事件缓存读写失败；
+  - 设置变更（`claudeExecutablePath` 等、本机 Claude 的 `skipDangerousModePermissionPrompt` / `permissions.defaultMode`）、`settings.json` / `sessions.json` 读取失败与 `.bak` 回退、写入/备份/原子 rename 失败、事件缓存读写失败；
   - Claude Code 可执行文件解析（路径、版本、`--version` 读取失败、`OH_MY_CC_CLAUDE_EXE` / 设置覆盖来源、无可用候选）、`safeStorage` 可用性（不可用或加密失败时 warn，提示 base64 回落）、运行时版本与 `--version` 不一致；
   - 会话生命周期（创建、恢复时 `resume: true`、重命名、归档、删除均带 ID 短码/cwd/模型/权限模式）、Claude Code 进程启动与 PID、退出码/信号、运行时长与异常退出、SDK 初始化、每轮开始与完成（耗时、isError、numTurns、token 用量汇总、首字 TTFT）、中断、停止后台任务、权限请求与决定（工具名、allow/allow_always/deny、等待时长）、短命查询失败/超时；
   - 会话列表刷新、模型/斜杠命令目录读取、转录导入耗时；

@@ -152,6 +152,8 @@ export interface GitWorkspaceInfo {
   commit?: string
   localBranches: string[]
   remotes: GitRemoteInfo[]
+  /** Default base chosen from the local Claude Code `worktree.baseRef` setting. */
+  defaultWorktreeBase?: string
 }
 
 export interface CreateSessionWorktreeInput {
@@ -344,11 +346,7 @@ export interface SessionDetail {
 }
 
 export interface AppSettings {
-  allowBypassPermissions: boolean
   claudeExecutablePath: string | null
-  lastFolder: string | null
-  /** Workspace folders explicitly added by the user for new sessions. */
-  workspaces: string[]
 }
 
 export interface BootstrapData {
@@ -395,6 +393,55 @@ export interface ClaudeDefaultPermissionModeSetting {
   error?: string
 }
 
+export interface ClaudeModelSetting {
+  effortLevel?: string
+  maxEffortLevel?: string
+}
+
+export interface ClaudeModelPickerRow {
+  model: string
+  label?: string
+  description?: string
+}
+
+export interface ClaudeWorktreeSettings {
+  baseRef?: 'fresh' | 'head'
+  symlinkDirectories: string[]
+  sparsePaths: string[]
+  bgIsolation?: 'worktree' | 'none'
+}
+
+/** Effective settings Claude Code itself would see for a workspace. */
+export interface ClaudeRuntimeConfig {
+  cwd: string
+  /** Resolved default model reported by Claude Code (`getSettings().applied.model`). */
+  model: string | null
+  /** Applied reasoning effort reported by Claude Code. */
+  effort: string | null
+  defaultPermissionMode: SdkPermissionMode | null
+  maxEffortLevel: string | null
+  modelSettings: Record<string, ClaudeModelSetting>
+  /** True when `disableAutoMode` is set to `disable`. */
+  disableAutoMode: boolean
+  /** True when local Claude settings disable bypass mode outright. */
+  bypassDisabled: boolean
+  /** True when the user already accepted bypass mode and it is not disabled. */
+  allowBypass: boolean
+  theme: string | null
+  outputStyle: string | null
+  language: string | null
+  prefersReducedMotion: boolean | null
+  alwaysThinkingEnabled: boolean | null
+  fastMode: boolean | null
+  respectGitignore: boolean
+  fileSuggestion: { type: 'command'; command: string } | null
+  worktree: ClaudeWorktreeSettings | null
+  modelPicker: ClaudeModelPickerRow[] | null
+  availableModels: string[] | null
+  deniedModels: string[] | null
+  enforceAvailableModels: boolean
+}
+
 export type HostEvent =
   | { type: 'session:upsert'; session: SessionSummary }
   | { type: 'session:removed'; sessionId: string }
@@ -434,10 +481,14 @@ export interface OhMyCcApi {
   getDefaultEffort(cwd?: string): Promise<string | null>
   /** Default permission mode from the local Claude Code settings for this workspace. */
   getDefaultPermissionMode(cwd?: string): Promise<DefaultPermissionMode>
+  /** Effective local Claude Code settings for a workspace. */
+  getClaudeRuntimeConfig(cwd?: string): Promise<ClaudeRuntimeConfig>
   /** `permissions.defaultMode` stored in the local Claude Code user settings. */
   getClaudeDefaultPermissionMode(): Promise<ClaudeDefaultPermissionModeSetting>
   /** Update `permissions.defaultMode` in the local Claude Code user settings. */
   setClaudeDefaultPermissionMode(mode: SdkPermissionMode): Promise<ClaudeDefaultPermissionModeSetting>
+  /** Accept (or revoke) the bypass-permissions consent in local Claude user settings. */
+  setClaudeBypassPermission(enabled: boolean): Promise<void>
   listFileReferences(cwd: string, query: string): Promise<FileReferenceCandidate[]>
   listSlashCommands(cwd?: string): Promise<SlashCommandOption[]>
   getGitWorkspaceInfo(cwd: string): Promise<GitWorkspaceInfo>

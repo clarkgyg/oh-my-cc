@@ -53,8 +53,6 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
   const renameSession = useAppStore((state) => state.renameSession)
   const archiveSession = useAppStore((state) => state.archiveSession)
   const deleteSession = useAppStore((state) => state.deleteSession)
-  const settingsWorkspaces = useAppStore((state) => state.settings.workspaces)
-  const settingsLastFolder = useAppStore((state) => state.settings.lastFolder)
   const unreadSessions = useAppStore((state) => state.unreadSessions)
 
   const [query, setQuery] = useState('')
@@ -93,8 +91,8 @@ export function Sidebar({ onOpenSettings }: { onOpenSettings: () => void }) {
   )
 
   const canonicalWorkspaces = useMemo(
-    () => mergeWorkspacePaths(settingsWorkspaces, settingsLastFolder ? [settingsLastFolder] : []),
-    [settingsWorkspaces, settingsLastFolder],
+    () => mergeWorkspacePaths(sessions.map((session) => session.cwd)),
+    [sessions],
   )
 
   const groups = useMemo(() => {

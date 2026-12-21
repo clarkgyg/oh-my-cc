@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type {
+  ClaudeWorktreeSettings,
   CreateSessionWorktreeInput,
   GitRemoteInfo,
   GitWorkspaceInfo,
@@ -215,6 +216,33 @@ export interface CreatedWorktree {
   base: string
 }
 
+/**
+ * Translate local Claude Code `worktree.baseRef` into a base the UI can show
+ * in the branch picker: `fresh` prefers origin's main/master branch (clean
+ * tree), `head` uses the current local branch/HEAD.
+ */
+export function resolveWorktreeDefaultBase(
+  info: GitWorkspaceInfo,
+  baseRef?: 'fresh' | 'head',
+): string {
+  const current = info.currentBranch ?? 'HEAD'
+  if (baseRef === 'head') return current
+  const remotes = [...info.remotes].sort((left, right) => {
+    const leftOrigin = left.name === 'origin' ? 0 : 1
+    const rightOrigin = right.name === 'origin' ? 0 : 1
+    return leftOrigin - rightOrigin
+  })
+  for (const remote of remotes) {
+    for (const candidate of ['main', 'master']) {
+      if (remote.branches.includes(candidate)) return `${remote.name}/${candidate}`
+    }
+  }
+  for (const remote of remotes) {
+    if (remote.branches.length > 0) return `${remote.name}/${remote.branches[0]}`
+  }
+  return current
+}
+
 async function validateNewBranch(root: string, branch: string): Promise<void> {
   if (
     !branch ||
@@ -248,6 +276,7 @@ export async function createSessionWorktree(
   cwd: string,
   request: CreateSessionWorktreeInput,
   sessionId: string,
+  claudeWorktree?: ClaudeWorktreeSettings | null,
 ): Promise<CreatedWorktree> {
   const info = await getGitWorkspaceInfo(cwd)
   if (!info.isGit || !info.root) {
@@ -312,6 +341,42 @@ export async function createSessionWorktree(
       detail: detail.slice(0, 300),
     })
     throw new Error(`创建工作树失败：${detail}`)
+  }
+
+  const sparsePaths = claudeWorktree?.sparsePaths ?? []
+  if (sparsePaths.length > 0) {
+    const sparse = await runGitResult(
+      destination,
+      ['sparse-checkout', 'set', '--cone', ...sparsePaths],
+      30_000,
+    )
+    if (!sparse.ok) {
+      logWarn('git', 'failed to apply local Claude sparsePaths to the new worktree', {
+        destination,
+        sparsePaths: sparsePaths.length,
+        detail: (sparse.stderr || sparse.stdout).slice(0, 300),
+      })
+    }
+  }
+
+  for (const raw of claudeWorktree?.symlinkDirectories ?? []) {
+    const relative = raw.trim().replace(/\\/g, '/')
+    if (!relative || path.isAbsolute(relative)) continue
+    const resolvedRelative = path.resolve(root, relative)
+    const inside = path.relative(root, resolvedRelative)
+    if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) continue
+    const source = path.join(root, inside)
+    const target = path.join(destination, inside)
+    try {
+      if (!fs.statSync(source).isDirectory() || fs.existsSync(target)) continue
+      fs.mkdirSync(path.dirname(target), { recursive: true })
+      fs.symlinkSync(source, target, process.platform === 'win32' ? 'junction' : 'dir')
+    } catch (error) {
+      logWarn('git', 'failed to symlink a directory configured by local Claude worktree settings', {
+        relative,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
   }
   clearGitBranchCache()
   logInfo('git', 'worktree created', { root, branch, base: baseRef, cwd: destination })

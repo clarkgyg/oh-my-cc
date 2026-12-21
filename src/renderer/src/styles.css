@@ -5460,3 +5460,190 @@ button.session-panel-row:focus-visible {
   background: #fff7f7;
   color: #9f1239;
 }
+
+/* ---------- Claude Code theme / reduced motion ---------- */
+
+html[data-claude-theme='dark'] {
+  color-scheme: dark;
+  --bg: #15171c;
+  --bg-sidebar: #111318;
+  --bg-elev: #1d2027;
+  --bg-elev-2: #272b34;
+  --border: #323742;
+  --border-soft: #2b3039;
+  --text: #e7e9ee;
+  --text-2: #b8bec9;
+  --text-3: #8b93a1;
+  --accent: #7aa2f7;
+  --accent-strong: #94b5ff;
+  --accent-soft: rgba(122, 162, 247, 0.14);
+  --green: #4ade80;
+  --red: #f87171;
+  --amber: #fbbf24;
+}
+
+html[data-claude-theme='dark'] body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+html[data-claude-theme='dark'] .sidebar {
+  background: linear-gradient(180deg, #171a20 0%, #111318 100%);
+}
+
+html[data-claude-theme='dark'] .main {
+  background:
+    radial-gradient(1100px 520px at 55% -10%, rgba(122, 162, 247, 0.08), transparent 62%),
+    var(--bg);
+}
+
+html[data-claude-theme='dark'] :is(
+    .new-session-button,
+    .workspace-search-row,
+    .rename-input,
+    .session-menu,
+    .composer,
+    .assist-menu,
+    .worktree-menu,
+    .worktree-name-entry,
+    .worktree-name-form,
+    .worktree-name-input-row input,
+    .token-meter-panel,
+    .context-meter-panel,
+    .workspace-popover,
+    .workspace-search,
+    .mode-popover,
+    .model-popover,
+    .model-effort-section,
+    .session-panel,
+    .details-rail,
+    .modal-card,
+    .settings-permission-menu,
+    .diff-drawer,
+    .diff-file-head,
+    .diff-view,
+    .ssh-workspace,
+    .ssh-modal,
+    .ssh-empty-card,
+    .ssh-host-card,
+    .ssh-button,
+    .attachment-chip-thumb,
+    .attachment-image-button,
+    .text-input,
+    .settings-select,
+    .mode-shortcut,
+    .model-option-alias,
+    .tool-output,
+    .code-block,
+    .inline-code,
+    .user-bubble,
+    .tool-card,
+    .rail-card,
+    .archive-row,
+    .permission-card,
+    .permission-card.is-plan,
+    .worktree-branch-tag,
+    .path-chip,
+    .branch-chip,
+    .pill-button,
+    .attach-button,
+    .stop-button,
+    .model-trigger-effort,
+    .session-panel-count,
+    .ssh-chip,
+    .ssh-tab-count,
+    .ssh-header-icon,
+    .ssh-host-glyph
+  ) {
+  background: var(--bg-elev) !important;
+  border-color: var(--border) !important;
+  color: var(--text);
+}
+
+html[data-claude-theme='dark'] :is(
+    .new-session-button:hover,
+    .mode-option:hover:not(:disabled),
+    .mode-option.is-active,
+    .model-option:hover,
+    .model-option.is-active,
+    .workspace-option:hover,
+    .workspace-option.is-active,
+    .assist-row:hover,
+    .assist-row.is-active,
+    .session-item.is-active,
+    .worktree-branch-row:hover,
+    .worktree-branch-row.is-selected,
+    .diff-file-button.is-active,
+    button.session-panel-row:hover,
+    .session-panel-fold-button:hover,
+    .ssh-button:hover:not(:disabled),
+    .ssh-icon-button:hover:not(:disabled),
+    .pill-button:hover,
+    .attach-button:hover:not(:disabled),
+    .stop-button:hover,
+    .folder-button.is-open,
+    .worktree-name-entry:hover
+  ) {
+  background: var(--bg-elev-2) !important;
+}
+
+html[data-claude-theme='dark'] .settings-nav {
+  background: #111318;
+  border-right-color: var(--border);
+}
+
+html[data-claude-theme='dark'] .settings-nav-item.is-active {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+html[data-claude-theme='dark'] .settings-section {
+  border-top-color: var(--border-soft);
+}
+
+html[data-claude-theme='dark'] :is(
+    h1,
+    h2,
+    h3,
+    h4,
+    .mode-option-label,
+    .model-option-name,
+    .workspace-option-name,
+    .session-item-title,
+    .tool-title,
+    .archive-row-title,
+    .brand-name,
+    .composer textarea,
+    .composer input
+  ) {
+  color: var(--text);
+}
+
+html[data-claude-theme='dark'] :is(.settings-select:hover:not(:disabled), .composer:focus-within) {
+  background: var(--bg-elev-2) !important;
+  border-color: #53627d !important;
+}
+
+html[data-claude-theme='dark'] .composer textarea::placeholder,
+html[data-claude-theme='dark'] input::placeholder {
+  color: var(--text-3);
+}
+
+html[data-claude-theme='dark'] .code-block .shiki {
+  filter: invert(0.9) hue-rotate(180deg);
+}
+
+html[data-reduced-motion='true'] *,
+html[data-reduced-motion='true'] *::before,
+html[data-reduced-motion='true'] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+
+html[data-reduced-motion='true'] .thinking-waiting-sparkle,
+html[data-reduced-motion='true'] .thinking-waiting-dot {
+  animation: none !important;
+  opacity: 0.75;
+}

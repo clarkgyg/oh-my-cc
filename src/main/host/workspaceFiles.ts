@@ -1,12 +1,21 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { exec, spawn } from 'node:child_process'
 import type { FileReferenceCandidate } from '../../shared/types'
+
+export interface FileReferenceOptions {
+  /** Local Claude Code `respectGitignore` (default true). */
+  respectGitignore?: boolean
+  /** Local Claude Code `fileSuggestion` command override. */
+  fileSuggestion?: { type: 'command'; command: string } | null
+}
 
 /**
  * Workspace-relative `@file` discovery, modelled after DSH's
  * dsh-file-reference-local provider:
  * - rooted at the session working directory, not at a Git repository root
- * - scans the filesystem directly; `.gitignore` does not narrow the scope
+ * - respects `.gitignore` unless local Claude Code sets `respectGitignore:false`
+ * - can delegate to Claude Code's `fileSuggestion` command when configured
  * - hides dot-prefixed paths unless the query mentions a dot
  * - returns files and directories; saving one file or descending into a folder
  *   are both first-class candidates
@@ -106,26 +115,80 @@ async function scanWorkspace(root: string): Promise<FileReferenceCandidate[]> {
   return indexed
 }
 
-async function indexFor(root: string): Promise<FileReferenceCandidate[]> {
-  const cached = indexCache.get(root)
+/** Paths under `root` ignored by git (tracked files are never reported). */
+function gitIgnoredPaths(root: string, relativePaths: string[]): Promise<Set<string>> {
+  if (relativePaths.length === 0) return Promise.resolve(new Set())
+  return new Promise((resolve) => {
+    let settled = false
+    const done = (value: Set<string>) => {
+      if (settled) return
+      settled = true
+      resolve(value)
+    }
+    try {
+      const child = spawn('git', ['-C', root, 'check-ignore', '--stdin', '-z'], {
+        windowsHide: true,
+      })
+      let output = ''
+      child.stdout.setEncoding('utf8')
+      child.stdout.on('data', (chunk: string) => {
+        output += chunk
+      })
+      child.on('error', () => done(new Set()))
+      child.on('close', () => {
+        done(
+          new Set(
+            output
+              .split('\0')
+              .map((item) => item.replace(/\\/g, '/'))
+              .filter(Boolean),
+          ),
+        )
+      })
+      child.stdin.end(`${relativePaths.join('\0')}\0`)
+    } catch {
+      done(new Set())
+    }
+  })
+}
+
+async function filterGitIgnored(
+  root: string,
+  candidates: FileReferenceCandidate[],
+): Promise<FileReferenceCandidate[]> {
+  if (candidates.length === 0) return candidates
+  const ignored = await gitIgnoredPaths(
+    root,
+    candidates.map((candidate) => candidate.path),
+  )
+  if (ignored.size === 0) return candidates
+  return candidates.filter((candidate) => !ignored.has(candidate.path))
+}
+
+async function indexFor(root: string, respectGitignore: boolean): Promise<FileReferenceCandidate[]> {
+  // Keep separate index entries so toggling respectGitignore cannot reuse a
+  // list produced under the other rule.
+  const cacheKey = `${root}|gitignore=${respectGitignore ? '1' : '0'}`
+  const cached = indexCache.get(cacheKey)
   if (cached && Date.now() - cached.builtAt < INDEX_TTL_MS) return cached.entries
-  const building = indexBuilds.get(root)
+  const building = indexBuilds.get(cacheKey)
   if (building) return building
   const promise = scanWorkspace(root)
-    .then((entries) => {
-      indexCache.delete(root)
-      indexCache.set(root, { entries, builtAt: Date.now() })
+    .then(async (scanned) => {
+      const entries = respectGitignore ? await filterGitIgnored(root, scanned) : scanned
+      indexCache.delete(cacheKey)
+      indexCache.set(cacheKey, { entries, builtAt: Date.now() })
       while (indexCache.size > 32) {
         const oldest = indexCache.keys().next().value
-        if (oldest === undefined || oldest === root) break
+        if (oldest === undefined || oldest === cacheKey) break
         indexCache.delete(oldest)
       }
       return entries
     })
     .finally(() => {
-      indexBuilds.delete(root)
+      indexBuilds.delete(cacheKey)
     })
-  indexBuilds.set(root, promise)
+  indexBuilds.set(cacheKey, promise)
   return promise
 }
 
@@ -155,6 +218,7 @@ async function listDirectory(
   root: string,
   displayDirectory: string,
   fragment: string,
+  respectGitignore: boolean,
 ): Promise<FileReferenceCandidate[]> {
   if (displayDirectory.split('/').some((segment) => EXCLUDED.has(segment))) return []
   const absolute = await resolveDisplayDirectory(root, displayDirectory)
@@ -170,7 +234,53 @@ async function listDirectory(
       candidates.push({ path: `${displayDirectory}${entry.name}`, kind: 'file' })
     }
   }
-  return rankCandidates(candidates, fragment, FILE_REFERENCE_MAX_RESULTS)
+  const visible = respectGitignore ? await filterGitIgnored(root, candidates) : candidates
+  return rankCandidates(visible, fragment, FILE_REFERENCE_MAX_RESULTS)
+}
+
+function customFileSuggestions(
+  root: string,
+  query: string,
+  command: string,
+): Promise<FileReferenceCandidate[] | null> {
+  return new Promise((resolve) => {
+    try {
+      exec(
+        command,
+        {
+          cwd: root,
+          encoding: 'utf8',
+          timeout: 5_000,
+          windowsHide: true,
+          maxBuffer: 4 * 1024 * 1024,
+          env: { ...process.env, CLAUDE_FILE_SUGGESTION_QUERY: query },
+        },
+        (error, stdout) => {
+          if (error) {
+            resolve(null)
+            return
+          }
+          const lines = String(stdout)
+            .split(/\r?\n/)
+            .map((line) => line.trim().replace(/\\/g, '/').replace(/^\.\//, ''))
+            .filter(Boolean)
+            .slice(0, FILE_REFERENCE_MAX_ENTRIES)
+          const candidates: FileReferenceCandidate[] = []
+          for (const relative of lines) {
+            try {
+              const stat = fs.statSync(path.join(root, relative))
+              candidates.push({ path: relative, kind: stat.isDirectory() ? 'directory' : 'file' })
+            } catch {
+              candidates.push({ path: relative, kind: 'file' })
+            }
+          }
+          resolve(rankCandidates(candidates, query.replace(/\\/g, '/'), FILE_REFERENCE_MAX_RESULTS))
+        },
+      )
+    } catch {
+      resolve(null)
+    }
+  })
 }
 
 function visibleForGlobalQuery(filePath: string, query: string): boolean {
@@ -236,17 +346,23 @@ function rankCandidates(
 export async function listFileReferences(
   cwd: string,
   query: string,
+  options: FileReferenceOptions = {},
 ): Promise<FileReferenceCandidate[]> {
   const root = await resolveRoot(cwd)
   if (!root) return []
   const normalized = (query ?? '').replace(/\\/g, '/')
+  if (options.fileSuggestion?.type === 'command') {
+    const custom = await customFileSuggestions(root, normalized, options.fileSuggestion.command)
+    if (custom !== null) return custom
+  }
+  const respectGitignore = options.respectGitignore !== false
   const slash = normalized.lastIndexOf('/')
   if (normalized === '' || slash >= 0) {
     const directory = slash < 0 ? '' : normalized.slice(0, slash + 1)
     const fragment = slash < 0 ? '' : normalized.slice(slash + 1)
-    return listDirectory(root, directory, fragment)
+    return listDirectory(root, directory, fragment, respectGitignore)
   }
-  const indexed = await indexFor(root)
+  const indexed = await indexFor(root, respectGitignore)
   return rankCandidates(
     indexed.filter((candidate) => visibleForGlobalQuery(candidate.path, normalized)),
     normalized,

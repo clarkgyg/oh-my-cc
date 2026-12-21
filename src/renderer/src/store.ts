@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type {
   AppSettings,
   BootstrapData,
+  ClaudeRuntimeConfig,
   CreateSessionInput,
   HostEvent,
   PendingPermission,
@@ -14,6 +15,7 @@ import type {
   UiPermissionMode,
 } from '@shared/types'
 import type { AttachmentPayload } from '@shared/attachments'
+import { resolveClaudeTheme } from '@shared/claudeConfig'
 
 export interface ToastItem {
   id: string
@@ -26,6 +28,7 @@ interface AppState {
   initError: string | null
   sessions: SessionSummary[]
   settings: AppSettings
+  claudeConfig: ClaudeRuntimeConfig | null
   runtime: BootstrapData['runtime']
   appVersion: string
   selectedId: string | null
@@ -55,6 +58,7 @@ interface AppState {
   markSessionRead: (id: string) => void
   refreshSessions: () => Promise<void>
   bumpDefaultPermissionRevision: () => void
+  refreshClaudeConfig: (cwd?: string) => Promise<ClaudeRuntimeConfig | null>
   toast: (message: string, tone?: ToastItem['tone']) => void
   dismissToast: (id: string) => void
   handleHostEvent: (event: HostEvent) => void
@@ -63,6 +67,17 @@ interface AppState {
 let subscribed = false
 let focusBound = false
 let sessionRequestSeq = 0
+
+function applyClaudeAppearance(config: ClaudeRuntimeConfig | null): void {
+  if (!config) return
+  const root = document.documentElement
+  const systemDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches === true
+  const theme = resolveClaudeTheme(config.theme, systemDark)
+  root.dataset.claudeTheme = theme
+  root.style.colorScheme = theme
+  root.dataset.reducedMotion =
+    config.prefersReducedMotion === true ? 'true' : 'false'
+}
 
 interface DetailBacklog {
   events: UiEvent[]
@@ -164,11 +179,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
   initError: null,
   sessions: [],
   settings: {
-    allowBypassPermissions: false,
     claudeExecutablePath: null,
-    lastFolder: null,
-    workspaces: [],
   },
+  claudeConfig: null,
   runtime: { claudePath: null, claudeVersion: null },
   appVersion: '',
   selectedId: null,
@@ -195,6 +208,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
         })
       }
       const boot = await window.ohMyCc.bootstrap()
+      await get().refreshClaudeConfig(
+        boot.sessions.find((session) => !session.archived && session.cwd)?.cwd ??
+          boot.sessions.find((session) => session.cwd)?.cwd,
+      )
       set({
         ready: true,
         initError: null,
@@ -219,6 +236,22 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   bumpDefaultPermissionRevision() {
     set((state) => ({ defaultPermissionRevision: state.defaultPermissionRevision + 1 }))
+  },
+
+  async refreshClaudeConfig(cwd) {
+    try {
+      const target =
+        cwd ??
+        get().claudeConfig?.cwd ??
+        get().sessions.find((session) => !session.archived && session.cwd)?.cwd ??
+        get().sessions.find((session) => session.cwd)?.cwd
+      const config = await window.ohMyCc.getClaudeRuntimeConfig(target)
+      applyClaudeAppearance(config)
+      set({ claudeConfig: config })
+      return config
+    } catch {
+      return null
+    }
   },
 
   async selectSession(id) {
@@ -465,6 +498,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   handleHostEvent(event) {
     if (event.type === 'claude:settings-changed') {
       set((state) => ({ defaultPermissionRevision: state.defaultPermissionRevision + 1 }))
+      void get().refreshClaudeConfig()
       return
     }
     if (event.type === 'session:upsert') {

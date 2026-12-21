@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   GitBranch,
   List,
@@ -6,7 +6,14 @@ import {
   PanelRightClose,
   PanelRightOpen,
 } from 'lucide-react'
-import type { ModelOption, SdkPermissionMode, SessionDetail, UiPermissionMode } from '@shared/types'
+import type {
+  ClaudeRuntimeConfig,
+  ModelOption,
+  SdkPermissionMode,
+  SessionDetail,
+  UiPermissionMode,
+} from '@shared/types'
+import { applyClaudeModelConfig, clampEffort } from '@shared/claudeConfig'
 import { useAppStore } from '../store'
 import { normalizeError } from '../lib/format'
 import { toAttachmentPayload } from '../lib/attachments'
@@ -22,13 +29,13 @@ import { SessionPanel } from './SessionPanel'
 import { TokenUsageMeter } from './TokenUsageMeter'
 
 export function SessionView({ detail }: { detail: SessionDetail }) {
-  const settings = useAppStore((state) => state.settings)
   const sendMessage = useAppStore((state) => state.sendMessage)
   const interrupt = useAppStore((state) => state.interrupt)
   const setMode = useAppStore((state) => state.setMode)
   const setModel = useAppStore((state) => state.setModel)
   const setEffort = useAppStore((state) => state.setEffort)
   const toast = useAppStore((state) => state.toast)
+  const defaultPermissionRevision = useAppStore((state) => state.defaultPermissionRevision)
 
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
@@ -41,6 +48,7 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
   const [catalog, setCatalog] = useState<ModelOption[]>(detail.info.models ?? [])
   const [modelsLoading, setModelsLoading] = useState(false)
   const [defaultEffort, setDefaultEffort] = useState<string | undefined>(undefined)
+  const [claudeConfig, setClaudeConfig] = useState<ClaudeRuntimeConfig | null>(null)
   const { attachments, addFiles, removeAttachment, clearAttachments } = usePendingAttachments(toast)
 
   const summary = detail.summary
@@ -99,21 +107,19 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
     }
   }, [summary.cwd, detail.info.models, toast])
 
-  // A session without an explicit effort has no `info.effort` until its
-  // runtime reports one. Read the local default so the slider starts at the
-  // level Claude Code will actually use instead of falling back to `low`.
+  // Defaults for effort, bypass availability, auto mode and model limits come
+  // from the local Claude Code settings for this session's workspace.
   useEffect(() => {
     let alive = true
+    setClaudeConfig(null)
     setDefaultEffort(undefined)
-    if (!summary.cwd || requestedEffort) {
-      return () => {
-        alive = false
-      }
-    }
+    if (!summary.cwd) return () => { alive = false }
     window.ohMyCc
-      .getDefaultEffort(summary.cwd)
-      .then((value) => {
-        if (alive) setDefaultEffort(value ?? undefined)
+      .getClaudeRuntimeConfig(summary.cwd)
+      .then((config) => {
+        if (!alive) return
+        setClaudeConfig(config)
+        setDefaultEffort(config.effort ?? undefined)
       })
       .catch(() => {
         // The slider simply waits for the runtime's applied effort.
@@ -121,7 +127,30 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
     return () => {
       alive = false
     }
-  }, [summary.cwd, requestedEffort])
+  }, [summary.cwd, defaultPermissionRevision])
+
+  const shownCatalog = useMemo(
+    () => applyClaudeModelConfig(catalog, claudeConfig),
+    [catalog, claudeConfig],
+  )
+  const allowBypass = claudeConfig?.allowBypass ?? false
+  const bypassDisabled = claudeConfig?.bypassDisabled ?? false
+  const autoSupported = info.autoModeSupported !== false && claudeConfig?.disableAutoMode !== true
+  const activeCatalogModel = useMemo(() => {
+    const requested = info.requestedModel ?? summary.requestedModel
+    if (requested) return shownCatalog.find((item) => item.value === requested)
+    const actual = info.model ?? summary.model
+    if (actual) {
+      return shownCatalog.find(
+        (item) => item.value === 'default' || item.resolvedModel === actual || item.value === actual,
+      )
+    }
+    return shownCatalog[0]
+  }, [shownCatalog, info.requestedModel, summary.requestedModel, info.model, summary.model])
+  const appliedEffort = clampEffort(
+    info.effort ?? defaultEffort,
+    activeCatalogModel?.supportedEffortLevels,
+  )
 
   const send = async () => {
     if (sending || (!text.trim() && attachments.length === 0)) return
@@ -224,22 +253,23 @@ export function SessionView({ detail }: { detail: SessionDetail }) {
               onAddAttachments={addFiles}
               onRemoveAttachment={removeAttachment}
               onCycleMode={() =>
-                void setMode(nextEnabledMode(currentUiMode, settings.allowBypassPermissions, info.autoModeSupported))
+                void setMode(nextEnabledMode(currentUiMode, allowBypass, autoSupported))
               }
               footerLeft={
                 <>
                   <ModeMenu
                     value={currentMode}
                     onChange={(mode) => setMode(mode)}
-                    allowBypass={settings.allowBypassPermissions}
-                    autoSupported={info.autoModeSupported}
+                    allowBypass={allowBypass}
+                    bypassDisabled={bypassDisabled}
+                    autoSupported={autoSupported}
                   />
                   <ModelMenu
-                    models={catalog}
+                    models={shownCatalog}
                     value={info.requestedModel ?? summary.requestedModel}
                     actualModel={info.model ?? summary.model}
                     effort={requestedEffort}
-                    appliedEffort={info.effort ?? defaultEffort}
+                    appliedEffort={appliedEffort}
                     loading={modelsLoading}
                     onChange={(model) => void setModel(model)}
                     onEffortChange={(effort) => void setEffort(effort)}

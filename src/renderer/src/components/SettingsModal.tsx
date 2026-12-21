@@ -33,11 +33,12 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const toast = useAppStore((state) => state.toast)
   const defaultPermissionRevision = useAppStore((state) => state.defaultPermissionRevision)
   const bumpDefaultPermissionRevision = useAppStore((state) => state.bumpDefaultPermissionRevision)
+  const claudeConfig = useAppStore((state) => state.claudeConfig)
 
   const [section, setSection] = useState<SettingsSection>('general')
   const [pathInput, setPathInput] = useState(settings.claudeExecutablePath ?? '')
   const [savingPath, setSavingPath] = useState(false)
-  const [savingToggle, setSavingToggle] = useState(false)
+  const [savingBypass, setSavingBypass] = useState(false)
   const [claudeDefaultMode, setClaudeDefaultMode] = useState<SdkPermissionMode>('default')
   const [savedClaudeDefaultMode, setSavedClaudeDefaultMode] = useState<SdkPermissionMode>('default')
   const [claudeDefaultMeta, setClaudeDefaultMeta] = useState<{
@@ -119,9 +120,18 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   }
 
   const toggleBypass = async (checked: boolean) => {
-    setSavingToggle(true)
-    await updateSettings({ allowBypassPermissions: checked })
-    setSavingToggle(false)
+    if (savingBypass) return
+    setSavingBypass(true)
+    try {
+      await window.ohMyCc.setClaudeBypassPermission(checked)
+      bumpDefaultPermissionRevision()
+      await useAppStore.getState().refreshClaudeConfig()
+      toast(checked ? '已在本机 Claude Code 配置中启用绕过权限' : '已在本机 Claude Code 配置中关闭绕过权限', 'success')
+    } catch (error) {
+      toast(normalizeError(error), 'error')
+    } finally {
+      setSavingBypass(false)
+    }
   }
 
   const applyLocalDefaultMode = useCallback(
@@ -165,8 +175,9 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   }, [refreshLocalDefaultMode])
 
   const defaultModeDirty = claudeDefaultMode !== savedClaudeDefaultMode
-  const defaultModeNeedsBypass =
-    claudeDefaultMode === 'bypassPermissions' && !settings.allowBypassPermissions
+  const allowBypass = claudeConfig?.allowBypass ?? false
+  const bypassDisabled = claudeConfig?.bypassDisabled ?? false
+  const defaultModeNeedsBypass = claudeDefaultMode === 'bypassPermissions' && !allowBypass
 
   const selectDefaultMode = (next: SdkPermissionMode) => {
     selectedDefaultModeRef.current = next
@@ -285,6 +296,31 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                       <span>{runtime.claudeVersion}</span>
                     </div>
                   )}
+                  {claudeConfig?.outputStyle && (
+                    <div className="setting-row setting-row-inline">
+                      <span>输出风格</span>
+                      <span>{claudeConfig.outputStyle}</span>
+                    </div>
+                  )}
+                  {claudeConfig?.language && (
+                    <div className="setting-row setting-row-inline">
+                      <span>回复语言</span>
+                      <span>{claudeConfig.language}</span>
+                    </div>
+                  )}
+                  {claudeConfig?.alwaysThinkingEnabled !== null &&
+                    claudeConfig?.alwaysThinkingEnabled !== undefined && (
+                      <div className="setting-row setting-row-inline">
+                        <span>始终思考</span>
+                        <span>{claudeConfig.alwaysThinkingEnabled ? '开启' : '关闭'}</span>
+                      </div>
+                    )}
+                  {claudeConfig?.fastMode !== null && claudeConfig?.fastMode !== undefined && (
+                    <div className="setting-row setting-row-inline">
+                      <span>快速模式</span>
+                      <span>{claudeConfig.fastMode ? '开启' : '关闭'}</span>
+                    </div>
+                  )}
                   {runtime.error && <div className="inline-error">{runtime.error}</div>}
                   <label className="field-label" htmlFor="claude-exe-path">
                     手动指定 claude.exe 路径（留空则自动探测）
@@ -309,17 +345,22 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                   <label className="toggle-row">
                     <input
                       type="checkbox"
-                      checked={settings.allowBypassPermissions}
-                      disabled={savingToggle}
+                      checked={allowBypass}
+                      disabled={savingBypass || bypassDisabled}
                       onChange={(event) => void toggleBypass(event.target.checked)}
                     />
                     <span>
                       <span className="toggle-title">允许选择“绕过权限”模式</span>
                       <span className="toggle-desc">
-                        关闭时，模式菜单里的“绕过权限”不可选。开启后仍会在切换时弹出一次风险确认。
+                        状态来自本机 Claude Code 配置的 <code>skipDangerousModePermissionPrompt</code>；勾选或取消会写入该设置。关闭时模式菜单里的“绕过权限”不可选。
                       </span>
                     </span>
                   </label>
+                  {bypassDisabled && (
+                    <p className="muted">
+                      本机 Claude Code 已禁用“绕过权限”模式（<code>permissions.disableBypassPermissionsMode = disable</code>）。
+                    </p>
+                  )}
                   <div className="default-permission-field">
                     <div className="default-permission-row">
                       <span id="default-permission-label" className="default-permission-label">
@@ -365,7 +406,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                             {PERMISSION_MODES.map((item) => {
                               const active = item.id === claudeDefaultMode
                               const bypassLocked =
-                                item.id === 'bypassPermissions' && !settings.allowBypassPermissions
+                                item.id === 'bypassPermissions' && !allowBypass
                               return (
                                 <button
                                   key={item.id}
@@ -401,7 +442,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                       <p className="muted">本机 Claude Code 用户设置中尚未显式配置默认权限，当前显示为“手动批准”。</p>
                     )}
                     {defaultModeNeedsBypass && (
-                      <p className="muted">保存前请先开启上方“允许选择‘绕过权限’模式”。</p>
+                      <p className="muted">保存前请先开启上方“允许选择‘绕过权限’模式”（会写入本机 Claude Code 配置）。</p>
                     )}
                     <div className="field-actions">
                       <button

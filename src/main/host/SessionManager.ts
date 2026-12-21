@@ -21,6 +21,8 @@ import {
 import type {
   AppSettings,
   AssistantEvent,
+  ClaudeRuntimeConfig,
+  ClaudeWorktreeSettings,
   ContextUsageInfo,
   CreateSessionInput,
   ErrorEvent,
@@ -45,7 +47,7 @@ import type {
   UserEvent,
 } from '../../shared/types'
 import { parseAttachmentBlock, type AttachmentPayload, type UserAttachment } from '../../shared/attachments'
-import { toolLabel } from '../../shared/modes'
+import { isSdkPermissionMode, toolLabel } from '../../shared/modes'
 import { createSessionWorktree, detectGitBranch } from './git'
 import { isLocalSelectionSuperseded, resolveMetadatum } from './sessionMetadata'
 import {
@@ -57,6 +59,7 @@ import { AppStore, type StoredSessionMeta } from './store'
 import { TranscriptHintsReader, type TranscriptHints } from './transcriptHints'
 import { listFileReferences as scanFileReferences } from './workspaceFiles'
 import { logDebug, logError, logInfo, logWarn } from './logger'
+import { applyClaudeModelConfig } from '../../shared/claudeConfig'
 
 interface SessionState {
   events: UiEvent[]
@@ -188,13 +191,12 @@ export class SessionManager {
   private readonly hints: TranscriptHintsReader
   private readonly modelCatalogCache = new Map<string, { checkedAt: number; models: ModelOption[] }>()
   private readonly modelCatalogPending = new Map<string, Promise<ModelOption[]>>()
-  private readonly defaultEffortCache = new Map<string, { checkedAt: number; effort: string | null }>()
-  private readonly defaultEffortPending = new Map<string, Promise<string | null>>()
-  private readonly defaultPermissionModeCache = new Map<
+  private readonly claudeConfigCache = new Map<string, { checkedAt: number; config: ClaudeRuntimeConfig }>()
+  private readonly claudeConfigPending = new Map<string, Promise<ClaudeRuntimeConfig>>()
+  private readonly effectiveClaudeCache = new Map<
     string,
-    { checkedAt: number; mode: SdkPermissionMode | null }
+    { checkedAt: number; effective: Record<string, any> }
   >()
-  private readonly defaultPermissionModePending = new Map<string, Promise<SdkPermissionMode | null>>()
   private readonly commandCatalogCache = new Map<string, { checkedAt: number; commands: SlashCommandOption[] }>()
   private readonly commandCatalogPending = new Map<string, Promise<SlashCommandOption[]>>()
   private readonly gitBranches = new Map<string, string | undefined>()
@@ -916,7 +918,8 @@ export class SessionManager {
 
     const id = randomUUID()
     if (input.worktree) {
-      cwd = (await createSessionWorktree(cwd, input.worktree, id)).cwd
+      const claudeWorktree = (await this.getClaudeWorktreeSettings(cwd)) ?? undefined
+      cwd = (await createSessionWorktree(cwd, input.worktree, id, claudeWorktree)).cwd
     }
     await this.refreshGitBranch(cwd)
     const now = Date.now()
@@ -1183,10 +1186,13 @@ export class SessionManager {
       target = os.homedir()
     }
     const key = target.toLowerCase()
+    const config = await this.getClaudeRuntimeConfig(target)
     const cached = this.modelCatalogCache.get(key)
-    if (cached && Date.now() - cached.checkedAt < 60_000) return cached.models
+    if (cached && Date.now() - cached.checkedAt < 60_000) {
+      return applyClaudeModelConfig(cached.models, config)
+    }
     const pending = this.modelCatalogPending.get(key)
-    if (pending) return pending
+    if (pending) return pending.then((models) => applyClaudeModelConfig(models, config))
 
     const promise = this.loadModelCatalog(target, claudeExe)
       .then((models) => {
@@ -1197,12 +1203,16 @@ export class SessionManager {
         this.modelCatalogPending.delete(key)
       })
     this.modelCatalogPending.set(key, promise)
-    return promise
+    return promise.then((models) => applyClaudeModelConfig(models, config))
   }
 
   /** `@file` candidates for the composer, scoped to the session working directory. */
   async listFileReferences(cwd: string, query: string): Promise<FileReferenceCandidate[]> {
-    return scanFileReferences(cwd, query)
+    return scanFileReferences(cwd, query, await this.getClaudeFileReferenceOptions(cwd))
+  }
+
+  getSessionCwd(id: string): string | undefined {
+    return this.summaries.get(id)?.cwd ?? this.meta.get(id)?.cwd
   }
 
   /**
@@ -1340,119 +1350,211 @@ export class SessionManager {
     }
   }
 
-  /**
-   * Default permission mode Claude Code itself would start a session with for
-   * this workspace: `permissions.defaultMode` merged from user/project/local
-   * settings, with the same trust filter the CLI applies to repo-committed
-   * escalating modes. Uses the SDK settings resolver, so no CLI is spawned.
-   */
-  async getDefaultPermissionMode(cwd?: string): Promise<SdkPermissionMode | null> {
+  private resolveClaudeCwd(cwd?: string): string {
     let target = cwd?.trim() || os.homedir()
     try {
       if (!fs.statSync(target).isDirectory()) target = os.homedir()
     } catch {
       target = os.homedir()
     }
-    const key = target.toLowerCase()
-    const cached = this.defaultPermissionModeCache.get(key)
-    if (cached && Date.now() - cached.checkedAt < 60_000) return cached.mode
-    const pending = this.defaultPermissionModePending.get(key)
-    if (pending) return pending
-    const promise = this.loadDefaultPermissionMode(target)
-      .then((mode) => {
-        this.defaultPermissionModeCache.set(key, { checkedAt: Date.now(), mode })
-        return mode
-      })
-      .finally(() => {
-        this.defaultPermissionModePending.delete(key)
-      })
-    this.defaultPermissionModePending.set(key, promise)
-    return promise
+    return target
   }
 
-  /** Drop cached defaults after the local Claude settings file changes. */
+  /** Drop cached effective Claude settings after the local file changes. */
   invalidateDefaultPermissionModeCache(): void {
-    this.defaultPermissionModeCache.clear()
-  }
-
-  private async loadDefaultPermissionMode(cwd: string): Promise<SdkPermissionMode | null> {
-    try {
-      const resolved = await resolveSettings({ cwd, settingSources: ['user', 'project', 'local'] })
-      const effective = filterEscalatingDefaultMode(resolved)
-      const raw = effective?.permissions?.defaultMode
-      if (
-        raw === 'bypassPermissions' &&
-        effective?.permissions?.disableBypassPermissionsMode === 'disable'
-      ) {
-        logWarn('permission', 'local Claude settings disable bypassPermissions; defaulting to manual approval', {
-          cwd,
-        })
-        return 'default'
-      }
-      if (
-        raw === 'default' ||
-        raw === 'acceptEdits' ||
-        raw === 'plan' ||
-        raw === 'auto' ||
-        raw === 'bypassPermissions' ||
-        raw === 'dontAsk'
-      ) {
-        logInfo('permission', 'resolved local Claude default permission mode', { cwd, mode: raw })
-        return raw
-      }
-      if (raw !== undefined) {
-        logWarn('permission', 'unsupported local Claude default permission mode', {
-          cwd,
-          mode: String(raw),
-        })
-      } else {
-        logDebug('permission', 'local Claude settings define no default permission mode', { cwd })
-      }
-      return null
-    } catch (error) {
-      logWarn('permission', 'failed to resolve local Claude default permission mode', error, { cwd })
-      return null
-    }
+    this.claudeConfigCache.clear()
+    this.effectiveClaudeCache.clear()
   }
 
   /**
-   * Applied effort the local Claude Code uses for a workspace when no effort
-   * is chosen (its model default / settings). A short-lived SDK query reads
-   * getSettings().applied.effort; no user message is sent and no conversation
-   * is created.
+   * Effective local Claude Code settings for a workspace: settings resolved
+   * with the CLI's own merge/trust rules plus the applied default model and
+   * effort reported by a short-lived SDK settings query.
    */
-  async getDefaultEffort(cwd?: string): Promise<string | null> {
-    const claudeExe = this.deps.getClaudeExe()
-    if (!claudeExe) return null
-    let target = cwd?.trim() || os.homedir()
-    try {
-      if (!fs.statSync(target).isDirectory()) target = os.homedir()
-    } catch {
-      target = os.homedir()
-    }
+  async getClaudeRuntimeConfig(cwd?: string): Promise<ClaudeRuntimeConfig> {
+    const target = this.resolveClaudeCwd(cwd)
     const key = target.toLowerCase()
-    const cached = this.defaultEffortCache.get(key)
-    if (cached && Date.now() - cached.checkedAt < 60_000) return cached.effort
-    const pending = this.defaultEffortPending.get(key)
+    const cached = this.claudeConfigCache.get(key)
+    if (cached && Date.now() - cached.checkedAt < 60_000) return cached.config
+    const pending = this.claudeConfigPending.get(key)
     if (pending) return pending
-    const promise = this.loadDefaultEffort(target, claudeExe)
-      .then((effort) => {
-        this.defaultEffortCache.set(key, { checkedAt: Date.now(), effort })
-        return effort
+    const promise = this.loadClaudeRuntimeConfig(target)
+      .then((config) => {
+        this.claudeConfigCache.set(key, { checkedAt: Date.now(), config })
+        return config
       })
       .finally(() => {
-        this.defaultEffortPending.delete(key)
+        this.claudeConfigPending.delete(key)
       })
-    this.defaultEffortPending.set(key, promise)
+    this.claudeConfigPending.set(key, promise)
     return promise
   }
 
-  private async loadDefaultEffort(cwd: string, claudeExe: string): Promise<string | null> {
+  private async getEffectiveClaudeSettings(
+    cwd?: string,
+  ): Promise<{ cwd: string; effective: Record<string, any> }> {
+    const target = this.resolveClaudeCwd(cwd)
+    const key = target.toLowerCase()
+    const cached = this.effectiveClaudeCache.get(key)
+    if (cached && Date.now() - cached.checkedAt < 60_000) {
+      return { cwd: target, effective: cached.effective }
+    }
+    let effective: Record<string, any> = {}
+    try {
+      const resolved = await resolveSettings({ cwd: target, settingSources: ['user', 'project', 'local'] })
+      effective = filterEscalatingDefaultMode(resolved) as unknown as Record<string, any>
+      const rawDefault = effective?.permissions?.defaultMode
+      if (rawDefault !== undefined) {
+        logInfo('permission', 'resolved local Claude default permission mode', { cwd: target, mode: String(rawDefault) })
+      } else {
+        logDebug('permission', 'local Claude settings define no default permission mode', { cwd: target })
+      }
+    } catch (error) {
+      logWarn('permission', 'failed to resolve local Claude settings', error, { cwd: target })
+    }
+    this.effectiveClaudeCache.set(key, { checkedAt: Date.now(), effective })
+    return { cwd: target, effective }
+  }
+
+  private normalizeClaudeFileSuggestion(
+    raw: unknown,
+  ): { type: 'command'; command: string } | null {
+    if (!raw || typeof raw !== 'object') return null
+    const item = raw as Record<string, unknown>
+    return item.type === 'command' && typeof item.command === 'string'
+      ? { type: 'command', command: item.command }
+      : null
+  }
+
+  private normalizeClaudeWorktree(raw: unknown): ClaudeWorktreeSettings | null {
+    if (!raw || typeof raw !== 'object') return null
+    const item = raw as Record<string, unknown>
+    return {
+      ...(item.baseRef === 'fresh' || item.baseRef === 'head'
+        ? { baseRef: item.baseRef as 'fresh' | 'head' }
+        : {}),
+      symlinkDirectories: Array.isArray(item.symlinkDirectories)
+        ? item.symlinkDirectories.filter((entry): entry is string => typeof entry === 'string')
+        : [],
+      sparsePaths: Array.isArray(item.sparsePaths)
+        ? item.sparsePaths.filter((entry): entry is string => typeof entry === 'string')
+        : [],
+      ...(item.bgIsolation === 'worktree' || item.bgIsolation === 'none'
+        ? { bgIsolation: item.bgIsolation as 'worktree' | 'none' }
+        : {}),
+    }
+  }
+
+  async getClaudeWorktreeSettings(cwd?: string): Promise<ClaudeWorktreeSettings | null> {
+    const { effective } = await this.getEffectiveClaudeSettings(cwd)
+    return this.normalizeClaudeWorktree(effective.worktree)
+  }
+
+  async getClaudeFileReferenceOptions(
+    cwd?: string,
+  ): Promise<{ respectGitignore: boolean; fileSuggestion: { type: 'command'; command: string } | null }> {
+    const { effective } = await this.getEffectiveClaudeSettings(cwd)
+    return {
+      respectGitignore: effective.respectGitignore !== false,
+      fileSuggestion: this.normalizeClaudeFileSuggestion(effective.fileSuggestion),
+    }
+  }
+
+  async getClaudePermissionDefaults(cwd?: string): Promise<{
+    defaultMode: SdkPermissionMode | null
+    bypassDisabled: boolean
+    allowBypass: boolean
+  }> {
+    const { effective } = await this.getEffectiveClaudeSettings(cwd)
+    const permissions = (effective.permissions ?? {}) as Record<string, unknown>
+    const bypassDisabled = permissions.disableBypassPermissionsMode === 'disable'
+    return {
+      defaultMode: isSdkPermissionMode(permissions.defaultMode) ? permissions.defaultMode : null,
+      bypassDisabled,
+      allowBypass: !bypassDisabled && effective.skipDangerousModePermissionPrompt === true,
+    }
+  }
+
+  async getClaudeBypassPolicy(cwd?: string): Promise<{ bypassDisabled: boolean; allowBypass: boolean }> {
+    const { bypassDisabled, allowBypass } = await this.getClaudePermissionDefaults(cwd)
+    return { bypassDisabled, allowBypass }
+  }
+
+  private async loadClaudeRuntimeConfig(cwd: string): Promise<ClaudeRuntimeConfig> {
+    const { effective } = await this.getEffectiveClaudeSettings(cwd)
+    const applied = await this.loadAppliedClaudeDefaults(cwd)
+    const permissions = (effective.permissions ?? {}) as Record<string, unknown>
+    const rawDefault = permissions.defaultMode
+    const defaultPermissionMode = isSdkPermissionMode(rawDefault) ? rawDefault : null
+    const bypassDisabled = permissions.disableBypassPermissionsMode === 'disable'
+    const allowBypass = !bypassDisabled && effective.skipDangerousModePermissionPrompt === true
+    const settingsMap: Record<string, { effortLevel?: string; maxEffortLevel?: string }> = {}
+    if (effective.modelSettings && typeof effective.modelSettings === 'object') {
+      for (const [modelKey, value] of Object.entries(effective.modelSettings as Record<string, unknown>)) {
+        if (!value || typeof value !== 'object') continue
+        const item = value as Record<string, unknown>
+        const entry: { effortLevel?: string; maxEffortLevel?: string } = {}
+        if (typeof item.effortLevel === 'string') entry.effortLevel = item.effortLevel
+        if (typeof item.maxEffortLevel === 'string') entry.maxEffortLevel = item.maxEffortLevel
+        if (Object.keys(entry).length > 0) settingsMap[modelKey] = entry
+      }
+    }
+    const worktree = this.normalizeClaudeWorktree(effective.worktree)
+    const pickerRaw = effective.modelPicker as { options?: unknown } | undefined
+    const modelPicker =
+      pickerRaw && Array.isArray(pickerRaw.options)
+        ? pickerRaw.options
+            .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+            .filter((item) => typeof item.model === 'string')
+            .map((item) => ({
+              model: String(item.model),
+              ...(typeof item.label === 'string' ? { label: item.label } : {}),
+              ...(typeof item.description === 'string' ? { description: item.description } : {}),
+            }))
+        : null
+    const fileSuggestion = this.normalizeClaudeFileSuggestion(effective.fileSuggestion)
+    return {
+      cwd,
+      model: applied.model ?? (typeof effective.model === 'string' ? effective.model : null),
+      effort: applied.effort ?? (typeof effective.effortLevel === 'string' ? effective.effortLevel : null),
+      defaultPermissionMode,
+      maxEffortLevel: typeof effective.maxEffortLevel === 'string' ? effective.maxEffortLevel : null,
+      modelSettings: settingsMap,
+      disableAutoMode: effective.disableAutoMode === 'disable',
+      bypassDisabled,
+      allowBypass,
+      theme: typeof effective.theme === 'string' ? effective.theme : null,
+      outputStyle: typeof effective.outputStyle === 'string' ? effective.outputStyle : null,
+      language: typeof effective.language === 'string' ? effective.language : null,
+      prefersReducedMotion:
+        typeof effective.prefersReducedMotion === 'boolean' ? effective.prefersReducedMotion : null,
+      alwaysThinkingEnabled:
+        typeof effective.alwaysThinkingEnabled === 'boolean' ? effective.alwaysThinkingEnabled : null,
+      fastMode: typeof effective.fastMode === 'boolean' ? effective.fastMode : null,
+      respectGitignore: effective.respectGitignore !== false,
+      fileSuggestion,
+      worktree,
+      modelPicker,
+      availableModels: Array.isArray(effective.availableModels)
+        ? effective.availableModels.filter((item): item is string => typeof item === 'string')
+        : null,
+      deniedModels: Array.isArray(effective.deniedModels)
+        ? effective.deniedModels.filter((item): item is string => typeof item === 'string')
+        : null,
+      enforceAvailableModels: effective.enforceAvailableModels === true,
+    }
+  }
+
+  private async loadAppliedClaudeDefaults(
+    cwd: string,
+  ): Promise<{ model: string | null; effort: string | null }> {
+    const claudeExe = this.deps.getClaudeExe()
+    if (!claudeExe) return { model: null, effort: null }
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 20_000)
-    let effortQuery: ReturnType<typeof query> | null = null
+    let settingsQuery: ReturnType<typeof query> | null = null
     try {
-      effortQuery = query({
+      settingsQuery = query({
         prompt: idlePrompt(),
         options: {
           cwd,
@@ -1464,30 +1566,44 @@ export class SessionManager {
         },
       })
       // getSettings is present on the SDK Query at runtime but missing from
-      // the 0.3.x type surface, so it is read through a narrow cast.
+      // the published type surface, so it is read through a narrow cast.
       const settings = await (
-        effortQuery as unknown as {
-          getSettings?: () => Promise<{ applied?: { effort?: string | null } }>
+        settingsQuery as unknown as {
+          getSettings?: () => Promise<{
+            applied?: { model?: string | null; effort?: string | null }
+          }>
         }
       ).getSettings?.()
-      const raw = settings?.applied?.effort
-      return typeof raw === 'string' && raw ? raw : null
+      const model = settings?.applied?.model
+      const effort = settings?.applied?.effort
+      return {
+        model: typeof model === 'string' && model ? model : null,
+        effort: typeof effort === 'string' && effort ? effort : null,
+      }
     } catch (error) {
-      logDebug('catalog', 'failed to read the default reasoning effort', {
+      logDebug('catalog', 'failed to read applied Claude defaults', {
         cwd,
         error: error instanceof Error ? error.message : String(error),
       })
-      return null
+      return { model: null, effort: null }
     } finally {
       clearTimeout(timer)
       try {
-        effortQuery?.close?.()
+        settingsQuery?.close?.()
       } catch {
-        // The short-lived effort probe is going away.
+        // The short-lived defaults probe is going away.
       }
     }
   }
 
+  async getDefaultPermissionMode(cwd?: string): Promise<SdkPermissionMode | null> {
+    return (await this.getClaudePermissionDefaults(cwd)).defaultMode
+  }
+
+  /** Applied effort the local Claude Code uses for a workspace when none is chosen. */
+  async getDefaultEffort(cwd?: string): Promise<string | null> {
+    return (await this.getClaudeRuntimeConfig(cwd)).effort
+  }
   async respondPermission(
     id: string,
     requestId: string,

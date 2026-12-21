@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { execFileSync } from 'node:child_process'
 import {
   clearFileReferenceIndexForTests,
   listFileReferences,
@@ -78,6 +79,35 @@ test('bare fuzzy query searches the index, directories included, dot paths opt-i
       { path: '.hidden-dir', kind: 'directory' },
       { path: '.hidden-dir/secret.txt', kind: 'file' },
     ])
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('respectGitignore (Claude Code default true) hides ignored files', async () => {
+  const root = fixture()
+  try {
+    execFileSync('git', ['init', '-q', root])
+    clearFileReferenceIndexForTests()
+    assert.deepEqual(await listFileReferences(root, 'docs/'), [])
+    assert.deepEqual(await listFileReferences(root, 'prd'), [])
+    assert.deepEqual(await listFileReferences(root, 'docs/', { respectGitignore: false }), [
+      { path: 'docs/prd.md', kind: 'file' },
+    ])
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('a Claude fileSuggestion command replaces built-in candidates', async () => {
+  const root = fixture()
+  try {
+    const script = path.join(root, 'suggest.cjs')
+    fs.writeFileSync(script, "process.stdout.write('src/index.ts\\nREADME.md\\n')")
+    const result = await listFileReferences(root, 'index', {
+      fileSuggestion: { type: 'command', command: `"${process.execPath}" "${script}"` },
+    })
+    assert.deepEqual(result, [{ path: 'src/index.ts', kind: 'file' }])
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }

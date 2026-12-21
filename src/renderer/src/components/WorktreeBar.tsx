@@ -96,7 +96,7 @@ export function WorktreeBar({
       .then((next) => {
         if (!alive) return
         setInfo(next)
-        if (next.isGit) setBase(next.currentBranch ?? 'HEAD')
+        if (next.isGit) setBase(next.defaultWorktreeBase ?? next.currentBranch ?? 'HEAD')
       })
       .catch(() => {
         if (alive) setInfo({ isGit: false, localBranches: [], remotes: [] })
@@ -153,6 +153,7 @@ export function WorktreeBar({
   if (!info?.isGit) return null
 
   const currentBase = info.currentBranch ?? 'HEAD'
+  const defaultBase = info.defaultWorktreeBase ?? currentBase
   const currentLabel = info.currentBranch ?? `未在分支上${info.commit ? ` · ${info.commit}` : ''}`
   const needle = query.trim().toLowerCase()
   const matches = (name: string) => !needle || name.toLowerCase().includes(needle)
@@ -184,7 +185,7 @@ export function WorktreeBar({
     setQuery('')
     setNaming(false)
     setNameError(null)
-    setBase(currentBase)
+    setBase(defaultBase)
     setNewBranch('')
   }
 

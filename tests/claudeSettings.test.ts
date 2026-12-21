@@ -6,6 +6,7 @@ import test from 'node:test'
 import {
   claudeUserSettingsPath,
   readClaudeUserDefaultPermissionMode,
+  writeClaudeUserBypassConsent,
   writeClaudeUserDefaultPermissionMode,
 } from '../src/main/host/claudeSettings.ts'
 import { resetLoggerForTests } from '../src/main/host/logger.ts'
@@ -63,5 +64,21 @@ test('corrupt local Claude user settings are reported and never overwritten', ()
     assert.ok(state.error)
     assert.throws(() => writeClaudeUserDefaultPermissionMode('plan'), /无法解析/)
     assert.equal(fs.readFileSync(file, 'utf8'), '{ not valid json')
+  })
+})
+
+test('bypass consent is written to and removed from skipDangerousModePermissionPrompt', () => {
+  withTempClaudeDir((dir) => {
+    const file = path.join(dir, 'settings.json')
+    fs.writeFileSync(file, JSON.stringify({ theme: 'dark', permissions: { defaultMode: 'plan' } }))
+    writeClaudeUserBypassConsent(true)
+    let written = JSON.parse(fs.readFileSync(file, 'utf8'))
+    assert.equal(written.skipDangerousModePermissionPrompt, true)
+    assert.equal(written.permissions.defaultMode, 'plan')
+    assert.equal(written.theme, 'dark')
+    writeClaudeUserBypassConsent(false)
+    written = JSON.parse(fs.readFileSync(file, 'utf8'))
+    assert.equal('skipDangerousModePermissionPrompt' in written, false)
+    assert.equal(written.permissions.defaultMode, 'plan')
   })
 })
