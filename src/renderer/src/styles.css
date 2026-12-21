@@ -768,20 +768,6 @@ summary:focus-visible {
   margin: 0 2px 8px;
 }
 
-.new-composer-meta {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
-  margin-top: 12px;
-  color: var(--text-3);
-  font-size: 11.5px;
-}
-
-.dot-separator {
-  color: #9ca3af;
-}
-
 /* ---------- composer ---------- */
 
 .composer-wrap {

@@ -229,13 +229,6 @@ export function NewSession() {
             </>
           }
         />
-        <div className="new-composer-meta">
-          <span>{cwd ? cwd : '尚未选择工作区'}</span>
-          <span className="dot-separator">·</span>
-          <span>{runtime.claudeVersion ? `Claude Code ${runtime.claudeVersion.replace(/\s*\(Claude Code\)\s*$/i, '')}` : 'Claude Code 未就绪'}</span>
-          <span className="dot-separator">·</span>
-          <span>模型与默认权限来自本机 Claude Code 配置</span>
-        </div>
       </div>
     </div>
   )
