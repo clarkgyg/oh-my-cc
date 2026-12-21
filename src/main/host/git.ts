@@ -7,7 +7,7 @@ import type {
   GitRemoteInfo,
   GitWorkspaceInfo,
 } from '../../shared/types'
-import { logInfo, logWarn } from './logger'
+import { logDebug, logInfo, logWarn } from './logger'
 
 interface CacheEntry {
   branch: string | undefined
@@ -88,6 +88,7 @@ export async function detectGitBranch(cwd: string | undefined): Promise<string |
       if (name && name !== 'HEAD') branch = name
     }
     cache.set(key, { branch, checkedAt: Date.now() })
+    logDebug('git', 'branch probe', { cwd, branch: branch ?? null })
     return branch
   })()
   cache.set(key, { branch: cached?.branch, checkedAt: cached?.checkedAt ?? 0, pending })
@@ -149,9 +150,15 @@ export async function getGitWorkspaceInfo(cwd: string): Promise<GitWorkspaceInfo
     return empty
   }
   const inside = await runGitResult(cwd, ['rev-parse', '--is-inside-work-tree'], 4_000)
-  if (!inside.ok || inside.stdout !== 'true') return empty
+  if (!inside.ok || inside.stdout !== 'true') {
+    logDebug('git', 'workspace probe', { cwd, isGit: false })
+    return empty
+  }
   const rootRaw = await gitOutput(cwd, ['rev-parse', '--show-toplevel'], 4_000)
-  if (!rootRaw) return empty
+  if (!rootRaw) {
+    logDebug('git', 'workspace probe', { cwd, isGit: false })
+    return empty
+  }
   const root = path.resolve(rootRaw)
   const branch = (await gitOutput(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD'], 4_000)) ?? undefined
   const commit = (await gitOutput(cwd, ['rev-parse', '--short', 'HEAD'], 4_000)) ?? undefined
@@ -165,6 +172,15 @@ export async function getGitWorkspaceInfo(cwd: string): Promise<GitWorkspaceInfo
     if (a.name === 'origin' && b.name !== 'origin') return -1
     if (b.name === 'origin' && a.name !== 'origin') return 1
     return a.name.localeCompare(b.name)
+  })
+  logDebug('git', 'workspace probe', {
+    cwd,
+    isGit: true,
+    root,
+    branch: branch ?? null,
+    detached: !branch,
+    localBranches: localBranches.length,
+    remotes: remotes.length,
   })
   return {
     isGit: true,

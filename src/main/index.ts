@@ -105,10 +105,13 @@ function resolveUserDataDirectory(): UserDataResolution {
 const userDataResolution = resolveUserDataDirectory()
 const dataDirectory = userDataResolution.dataDir
 const processStartedAt = Date.now()
+// Debug logging is opt-in with the documented exact value; values such as "0"
+// or "false" must not accidentally enable verbose logs.
+const debugLogging = process.env.OH_MY_CC_DEBUG === '1'
 
 initLogger({
   dataDir: dataDirectory,
-  level: process.env.OH_MY_CC_DEBUG ? 'debug' : 'info',
+  level: debugLogging ? 'debug' : 'info',
   retentionDays: 30,
 })
 logInfo('startup', 'application starting', {
@@ -121,7 +124,7 @@ logInfo('startup', 'application starting', {
   dataDir: dataDirectory,
   defaultUserDataDir: userDataResolution.defaultDir,
   relocated: userDataResolution.relocated,
-  logLevel: process.env.OH_MY_CC_DEBUG ? 'debug' : 'info',
+  logLevel: debugLogging ? 'debug' : 'info',
 })
 if (userDataResolution.relocated && userDataResolution.seed) {
   const seed = userDataResolution.seed

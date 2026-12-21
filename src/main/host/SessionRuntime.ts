@@ -649,10 +649,15 @@ export class SessionRuntime {
       case 'result':
         this.handleResult(msg)
         return
-      default:
-        return
-    }
+    default:
+      logDebug('sdk', 'unhandled SDK message', {
+        sessionId: this.sessionId.slice(0, 8),
+        type: typeof msg.type === 'string' ? msg.type : null,
+        subtype: typeof msg.subtype === 'string' ? msg.subtype : null,
+      })
+      return
   }
+}
 
   private handleInit(msg: Record<string, any>): void {
     const next: SessionRuntimeInfo = {
