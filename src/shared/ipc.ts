@@ -4,6 +4,8 @@ export const IPC = {
   getSettings: 'app:getSettings',
   updateSettings: 'app:updateSettings',
   openPath: 'app:openPath',
+  openLogDirectory: 'logs:openDirectory',
+  rendererError: 'renderer:error',
   createSession: 'session:create',
   getSession: 'session:get',
   listSessions: 'session:list',

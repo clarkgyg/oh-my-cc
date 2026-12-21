@@ -392,6 +392,10 @@ export interface OhMyCcApi {
   getSettings(): Promise<AppSettings>
   updateSettings(patch: Partial<AppSettings>): Promise<AppSettings>
   openPath(target: string): Promise<string>
+  /** Open the main-process log directory in the system file browser. */
+  openLogDirectory(): Promise<string>
+  /** Forward a renderer error to the main-process file log. */
+  reportRendererError(kind: 'error' | 'unhandledrejection', message: string, stack?: string): void
   createSession(input: CreateSessionInput): Promise<SessionDetail>
   getSession(id: string): Promise<SessionDetail>
   listSessions(): Promise<SessionSummary[]>

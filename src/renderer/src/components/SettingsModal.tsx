@@ -25,6 +25,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const updateSettings = useAppStore((state) => state.updateSettings)
   const archiveSession = useAppStore((state) => state.archiveSession)
   const deleteSession = useAppStore((state) => state.deleteSession)
+  const toast = useAppStore((state) => state.toast)
 
   const [section, setSection] = useState<SettingsSection>('general')
   const [pathInput, setPathInput] = useState(settings.claudeExecutablePath ?? '')
@@ -64,6 +65,15 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
     setSavingToggle(true)
     await updateSettings({ allowBypassPermissions: checked })
     setSavingToggle(false)
+  }
+
+  const openLogDirectory = async () => {
+    try {
+      const error = await window.ohMyCc.openLogDirectory()
+      if (error) toast(`无法打开日志目录：${error}`, 'error')
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error), 'error')
+    }
   }
 
   const restoreSession = async (session: SessionSummary) => {
@@ -184,6 +194,18 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                       </span>
                     </span>
                   </label>
+                </section>
+
+                <section className="settings-section">
+                  <h3>日志</h3>
+                  <p className="muted">
+                    主进程关键事件会按天写入应用数据目录下的 <code>logs</code>（启动、会话与运行时、SSH、存储、崩溃等，不含消息正文和凭据），单个文件超过 5 MB 会自动轮转，最多保留 30 天。
+                  </p>
+                  <div className="field-actions">
+                    <button type="button" className="primary-button small" onClick={() => void openLogDirectory()}>
+                      打开日志目录
+                    </button>
+                  </div>
                 </section>
 
                 <section className="settings-section">

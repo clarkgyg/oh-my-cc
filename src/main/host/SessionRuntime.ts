@@ -29,6 +29,7 @@ import type {
   UserEvent,
 } from '../../shared/types'
 import { attachmentMetadata, type AttachmentPayload } from '../../shared/attachments'
+import { logDebug, logError, logInfo, logWarn } from './logger'
 
 export interface SessionRuntimeDeps {
   sessionId: string
@@ -334,7 +335,7 @@ export class SessionRuntime {
         if (!trimmed) return
         this.stderrTail.push(trimmed)
         if (this.stderrTail.length > 30) this.stderrTail.shift()
-        if (process.env.OH_MY_CC_DEBUG) console.error('[claude stderr]', trimmed)
+        logDebug('claude', 'stderr', { sessionId: this.sessionId.slice(0, 8), line: trimmed })
       },
       ...(this.deps.model ? { model: this.deps.model } : {}),
       ...(this.deps.effort ? { effort: this.deps.effort as EffortLevel } : {}),
@@ -391,6 +392,10 @@ export class SessionRuntime {
 
   private reportFailure(message: string): void {
     if (this.disposed) return
+    logError('runtime', 'Claude Code runtime failure', undefined, {
+      sessionId: this.sessionId.slice(0, 8),
+      message: message.slice(0, 1500),
+    })
     const event: ErrorEvent = {
       id: `error:${randomUUID()}`,
       kind: 'error',
@@ -668,6 +673,14 @@ export class SessionRuntime {
       servedByAnthropic: typeof msg.served_by_anthropic === 'boolean' ? msg.served_by_anthropic : this.info.servedByAnthropic,
     }
     this.info = next
+    logInfo('runtime', 'Claude Code initialized', {
+      sessionId: this.sessionId.slice(0, 8),
+      version: next.claudeCodeVersion,
+      model: next.model,
+      tools: next.tools?.length,
+      slashCommands: next.slashCommands?.length,
+      mcpServers: next.mcpServers?.length,
+    })
     this.deps.handlers.onInfo(this.info)
     void this.refreshEffort()
     void this.refreshContextUsage().catch(() => {
@@ -787,6 +800,11 @@ export class SessionRuntime {
     const task = this.mergeBackgroundTask(msg, previous)
     if (!task) return
     this.backgroundTasks.set(taskId, task)
+    logInfo('runtime', 'background task started', {
+      sessionId: this.sessionId.slice(0, 8),
+      taskId,
+      taskType: task.taskType,
+    })
     this.emitBackgroundTasks()
   }
 
@@ -828,6 +846,11 @@ export class SessionRuntime {
     }
     const status = typeof patch.status === 'string' ? patch.status : ''
     if (status === 'completed' || status === 'failed' || status === 'killed') {
+      logInfo('runtime', 'background task ended', {
+        sessionId: this.sessionId.slice(0, 8),
+        taskId,
+        status,
+      })
       this.backgroundTasks.delete(taskId)
       this.emitBackgroundTasks()
       return
@@ -841,6 +864,10 @@ export class SessionRuntime {
   private handleTaskNotification(msg: Record<string, any>): void {
     const taskId = typeof msg.task_id === 'string' ? msg.task_id : ''
     if (!taskId) return
+    logInfo('runtime', 'background task notification', {
+      sessionId: this.sessionId.slice(0, 8),
+      taskId,
+    })
     if (this.backgroundTasks.delete(taskId)) this.emitBackgroundTasks()
   }
 
@@ -1046,6 +1073,7 @@ export class SessionRuntime {
 
   dispose(): void {
     if (this.disposed) return
+    logInfo('runtime', 'disposing Claude Code runtime', { sessionId: this.sessionId.slice(0, 8) })
     this.disposed = true
     this.inputClosed = true
     this.finishWaiter()

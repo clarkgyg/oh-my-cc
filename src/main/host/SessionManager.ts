@@ -54,6 +54,7 @@ import {
 import { AppStore, type StoredSessionMeta } from './store'
 import { TranscriptHintsReader, type TranscriptHints } from './transcriptHints'
 import { listFileReferences as scanFileReferences } from './workspaceFiles'
+import { logDebug, logError, logInfo, logWarn } from './logger'
 
 interface SessionState {
   events: UiEvent[]
@@ -73,6 +74,10 @@ export interface SessionManagerDeps {
 function makeTitle(text: string): string {
   const firstLine = text.replace(/\s+/g, ' ').trim()
   return firstLine.length > 56 ? firstLine.slice(0, 56) + '…' : firstLine || '新会话'
+}
+
+function shortId(id: string): string {
+  return id.slice(0, 8)
 }
 
 function emptyState(): SessionState {
@@ -223,7 +228,7 @@ export class SessionManager {
         this.sdkInfos.set(info.sessionId, info)
       }
     } catch (error) {
-      if (process.env.OH_MY_CC_DEBUG) console.warn('[host] listSessions failed:', error)
+      logWarn('sessions', 'failed to list native Claude Code sessions', error)
     }
     // Bring legacy app-only values (custom title / archive flag) into Claude
     // Code the first time this version sees them. Native values always win.
@@ -240,6 +245,11 @@ export class SessionManager {
       if (this.reconcileMeta(id)) metaChanged = true
     }
     if (metaChanged) this.saveMeta()
+    logInfo('sessions', 'refreshed sessions from SDK', {
+      native: this.sdkInfos.size,
+      total: this.summaries.size,
+      meta: this.meta.size,
+    })
     this.deps.broadcast({ type: 'sessions', sessions: this.listSessions() })
   }
 
@@ -398,6 +408,7 @@ export class SessionManager {
     if (now - this.lastStorageErrorAt < 5_000) return
     this.lastStorageErrorAt = now
     const detail = error instanceof Error ? error.message : String(error)
+    logError('store', 'failed to persist local session data', error)
     this.deps.broadcast({
       type: 'host:error',
       message: `保存本地会话数据失败：${detail}。请检查磁盘空间和文件权限。`,
@@ -409,7 +420,7 @@ export class SessionManager {
       this.store.saveMeta(this.meta)
       return true
     } catch (error) {
-      if (process.env.OH_MY_CC_DEBUG) console.warn('[host] save meta failed:', error)
+      logWarn('store', 'failed to save session metadata', error)
       this.reportStorageError(error)
       return false
     }
@@ -467,7 +478,10 @@ export class SessionManager {
           if (imported.length > 0) this.store.rewriteEvents(id, imported)
         }
       } catch (error) {
-        if (process.env.OH_MY_CC_DEBUG) console.warn('[host] getSessionMessages failed:', error)
+        logDebug('sessions', 'failed to import messages from the Claude Code transcript', {
+          sessionId: shortId(id),
+          error: error instanceof Error ? error.message : String(error),
+        })
       }
     }
 
@@ -613,8 +627,12 @@ export class SessionManager {
     try {
       const info = await getSessionInfo(id, { dir: cwd || undefined })
       if (info) this.sdkInfos.set(id, info)
-    } catch {
+    } catch (error) {
       // Native info refresh is best effort.
+      logDebug('sessions', 'failed to refresh native session info', {
+        sessionId: shortId(id),
+        error: error instanceof Error ? error.message : String(error),
+      })
     }
     // A rename/archive made before the transcript existed is flushed now.
     const meta = this.meta.get(id)
@@ -630,8 +648,12 @@ export class SessionManager {
           await archiveSession(id, options)
           info.archived = true
         }
-      } catch {
+      } catch (error) {
         // Fallback values stay in place when Claude Code has no record yet.
+        logDebug('sessions', 'failed to flush pending native metadata', {
+          sessionId: shortId(id),
+          error: error instanceof Error ? error.message : String(error),
+        })
       }
     }
     await this.refreshGitBranch(cwd)
@@ -646,7 +668,12 @@ export class SessionManager {
     const summary = this.summaries.get(id)
     if (!summary) throw new Error('找不到这个会话。')
     const claudeExe = this.deps.getClaudeExe()
-    if (!claudeExe) throw new Error('没有找到原生 Claude Code 可执行文件（claude.exe）。请先在设置里指定路径。')
+    if (!claudeExe) {
+      logError('runtime', 'cannot start Claude Code: executable not found', undefined, {
+        sessionId: shortId(id),
+      })
+      throw new Error('没有找到原生 Claude Code 可执行文件（claude.exe）。请先在设置里指定路径。')
+    }
     const state = this.states.get(id)
     if (!state) throw new Error('会话状态尚未加载。')
     const meta = this.ensureMeta(id)
@@ -658,6 +685,14 @@ export class SessionManager {
     }
 
     let runtime!: SessionRuntime
+    logInfo('runtime', 'starting Claude Code process', {
+      sessionId: shortId(id),
+      cwd: summary.cwd,
+      claudeExe,
+      resume: meta.started === true || Boolean(this.sdkInfos.get(id)),
+      model: state.info.requestedModel ?? summary.requestedModel ?? state.info.model ?? summary.model,
+      permissionMode: state.info.permissionMode ?? summary.permissionMode ?? 'default',
+    })
     runtime = new SessionRuntime({
       sessionId: id,
       cwd: summary.cwd,
@@ -678,6 +713,11 @@ export class SessionManager {
           const current = this.states.get(id)
           if (!current) return
           current.pending.push(pending)
+          logInfo('permission', 'permission requested', {
+            sessionId: shortId(id),
+            requestId: pending.id,
+            tool: pending.toolName,
+          })
           this.deps.broadcast({ type: 'session:permissions', sessionId: id, pending: [...current.pending] })
           this.deps.notify?.(
             'permission',
@@ -714,8 +754,16 @@ export class SessionManager {
         onStatus: (status) => {
           const summaryNow = this.summaries.get(id)
           if (!summaryNow) return
+          const previousStatus = summaryNow.status
           summaryNow.status = status
           summaryNow.updatedAt = Date.now()
+          if (previousStatus !== status) {
+            logInfo('session', 'status changed', {
+              sessionId: shortId(id),
+              from: previousStatus,
+              to: status,
+            })
+          }
           this.emitSummary(id)
         },
         onResult: ({ isError }) => {
@@ -727,6 +775,7 @@ export class SessionManager {
         },
         onClosed: () => {
           if (this.runtimes.get(id) === runtime) this.runtimes.delete(id)
+          logInfo('runtime', 'Claude Code runtime closed', { sessionId: shortId(id) })
           const current = this.states.get(id)
           if (!current) return
           if (current.pending.length > 0) {
@@ -777,7 +826,27 @@ export class SessionManager {
       this.emitSummary(id)
     }
 
+    if (event.kind === 'error') {
+      logWarn('session', 'session error event', {
+        sessionId: shortId(id),
+        message: event.message.slice(0, 1000),
+      })
+    } else if (event.kind === 'tool' && event.status === 'error') {
+      logWarn('session', 'tool execution failed', {
+        sessionId: shortId(id),
+        tool: event.name,
+        resultLength: event.result?.length ?? 0,
+      })
+    }
+
     if (event.kind === 'result') {
+      logInfo('session', 'turn finished', {
+        sessionId: shortId(id),
+        isError: event.isError,
+        subtype: event.subtype,
+        durationMs: event.durationMs,
+        numTurns: event.numTurns,
+      })
       const meta = this.ensureMeta(id)
       meta.updatedAt = Date.now()
       this.saveMeta()
@@ -793,6 +862,14 @@ export class SessionManager {
     if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error('所选工作目录不存在，请重新选择。')
     if (!text) throw new Error('请输入内容。')
     if (!this.deps.getClaudeExe()) throw new Error('没有找到原生 Claude Code 可执行文件（claude.exe）。请先在设置里指定路径。')
+    logInfo('session', 'creating session', {
+      cwd,
+      worktree: Boolean(input.worktree),
+      permissionMode: input.permissionMode,
+      model: input.model ?? null,
+      effort: input.effort ?? null,
+      attachments: attachmentsList.length,
+    })
 
     const id = randomUUID()
     if (input.worktree) {
@@ -843,6 +920,7 @@ export class SessionManager {
     this.states.set(id, state)
     this.emitSummary(id)
     this.deps.broadcast({ type: 'sessions', sessions: this.listSessions() })
+    logInfo('session', 'session created', { sessionId: shortId(id), cwd, worktree: Boolean(input.worktree) })
 
     await this.sendMessage(id, text, attachmentsList)
     return this.getDetail(id)
@@ -855,6 +933,11 @@ export class SessionManager {
     await this.ensureState(id)
     const summary = this.summaries.get(id)
     if (!summary) throw new Error('找不到这个会话。')
+    logDebug('session', 'message requested', {
+      sessionId: shortId(id),
+      textLength: trimmed.length,
+      attachments: attachmentsList.length,
+    })
     const runtime = this.ensureRuntime(id)
     runtime.send(trimmed, attachmentsList)
     const meta = this.ensureMeta(id)
@@ -865,12 +948,14 @@ export class SessionManager {
   }
 
   async interrupt(id: string): Promise<void> {
+    logInfo('session', 'interrupt requested', { sessionId: shortId(id) })
     await this.runtimes.get(id)?.interrupt()
   }
 
   async stopBackgroundTask(id: string, taskId: string): Promise<void> {
     const runtime = this.runtimes.get(id)
     if (!runtime) throw new Error('会话当前没有运行中的 Claude Code 进程。')
+    logInfo('session', 'stopping background task', { sessionId: shortId(id), taskId })
     await runtime.stopTask(taskId)
   }
 
@@ -914,7 +999,11 @@ export class SessionManager {
         },
       })
       return await run(active)
-    } catch {
+    } catch (error) {
+      logDebug('usage', 'short-lived SDK query failed', {
+        sessionId: shortId(id),
+        error: error instanceof Error ? error.message : String(error),
+      })
       return null
     } finally {
       clearTimeout(timer)
@@ -951,8 +1040,12 @@ export class SessionManager {
         this.rememberUsage(id, { tokenUsage: fromHistory })
         return fromHistory
       }
-    } catch {
+    } catch (error) {
       // Fall through to the live runtime's usage response.
+      logDebug('usage', 'failed to read token usage from transcript', {
+        sessionId: shortId(id),
+        error: error instanceof Error ? error.message : String(error),
+      })
     }
     const runtime = this.runtimes.get(id)
     if (runtime) return runtime.refreshTokenUsage()
@@ -987,6 +1080,11 @@ export class SessionManager {
     const summary = this.summaries.get(id)
     if (summary) summary.permissionMode = actual
     this.emitSummary(id)
+    logInfo('permission', 'permission mode changed', {
+      sessionId: shortId(id),
+      requested: mode,
+      actual,
+    })
     return actual
   }
 
@@ -1003,6 +1101,7 @@ export class SessionManager {
     const summary = this.summaries.get(id)
     if (summary) summary.requestedModel = model
     this.emitSummary(id)
+    logInfo('session', 'model changed', { sessionId: shortId(id), model })
   }
 
   async setEffort(id: string, effort: string | null): Promise<void> {
@@ -1019,6 +1118,7 @@ export class SessionManager {
     const summary = this.summaries.get(id)
     if (summary) summary.requestedEffort = next
     this.emitSummary(id)
+    logInfo('session', 'effort changed', { sessionId: shortId(id), effort: next ?? null })
   }
 
   /**
@@ -1117,6 +1217,10 @@ export class SessionManager {
         }))
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
+      logWarn('catalog', 'failed to load slash command catalog', error, {
+        cwd,
+        timedOut: controller.signal.aborted,
+      })
       if (controller.signal.aborted) throw new Error('读取本机 Claude Code 命令列表超时，请稍后重试。')
       throw new Error(`读取本机 Claude Code 命令列表失败：${message}`)
     } finally {
@@ -1159,6 +1263,10 @@ export class SessionManager {
       }))
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
+      logWarn('catalog', 'failed to load model catalog', error, {
+        cwd,
+        timedOut: controller.signal.aborted,
+      })
       if (controller.signal.aborted) throw new Error('读取本机模型列表超时，请稍后重试。')
       throw new Error(`读取本机 Claude Code 模型列表失败：${message}`)
     } finally {
@@ -1228,7 +1336,11 @@ export class SessionManager {
       ).getSettings?.()
       const raw = settings?.applied?.effort
       return typeof raw === 'string' && raw ? raw : null
-    } catch {
+    } catch (error) {
+      logDebug('catalog', 'failed to read the default reasoning effort', {
+        cwd,
+        error: error instanceof Error ? error.message : String(error),
+      })
       return null
     } finally {
       clearTimeout(timer)
@@ -1248,6 +1360,14 @@ export class SessionManager {
   ): Promise<void> {
     const runtime = this.runtimes.get(id)
     if (!runtime) throw new Error('这个会话没有正在运行的进程。')
+    const pending = this.states.get(id)?.pending.find((item) => item.id === requestId)
+    logInfo('permission', 'permission decision', {
+      sessionId: shortId(id),
+      requestId,
+      tool: pending?.toolName ?? null,
+      decision,
+      hasMessage: Boolean(message),
+    })
     runtime.resolvePermission(requestId, decision, message)
   }
 
@@ -1285,6 +1405,11 @@ export class SessionManager {
     }
     if (summary) summary.title = clean
     this.emitSummary(id)
+    logInfo('session', 'session renamed', {
+      sessionId: shortId(id),
+      nativeApplied,
+      titleLength: clean.length,
+    })
   }
 
   async setArchived(id: string, archived: boolean): Promise<void> {
@@ -1325,6 +1450,7 @@ export class SessionManager {
     if (summary) summary.archived = archived
     this.emitSummary(id)
     this.deps.broadcast({ type: 'sessions', sessions: this.listSessions() })
+    logInfo('session', 'archive state changed', { sessionId: shortId(id), archived })
   }
 
   /**
@@ -1339,6 +1465,7 @@ export class SessionManager {
     if (summary && (summary.status === 'running' || summary.status === 'awaiting_permission')) {
       throw new Error('会话正在运行，请先停止它，等状态变为空闲后再删除。')
     }
+    logInfo('session', 'deleting session', { sessionId: shortId(id) })
     const cwd = summary?.cwd || meta?.cwd || undefined
     const runtime = this.runtimes.get(id)
     // A live runtime means a Claude Code child was started for this id, even
@@ -1374,9 +1501,11 @@ export class SessionManager {
     this.store.deleteEvents(id)
     this.deps.broadcast({ type: 'session:removed', sessionId: id })
     this.deps.broadcast({ type: 'sessions', sessions: this.listSessions() })
+    logInfo('session', 'session deleted', { sessionId: shortId(id) })
   }
 
   disposeAll(): void {
+    logInfo('runtime', 'disposing all session runtimes', { count: this.runtimes.size })
     for (const runtime of this.runtimes.values()) runtime.dispose()
     this.runtimes.clear()
     this.saveMeta()

@@ -7,6 +7,7 @@ import type {
   GitRemoteInfo,
   GitWorkspaceInfo,
 } from '../../shared/types'
+import { logInfo, logWarn } from './logger'
 
 interface CacheEntry {
   branch: string | undefined
@@ -271,8 +272,15 @@ export async function createSessionWorktree(
         .map((line) => line.trim())
         .filter(Boolean)
         .slice(-1)[0] || 'git worktree add 执行失败。'
+    logWarn('git', 'failed to create a worktree', {
+      root,
+      base: baseRef,
+      branch,
+      detail: detail.slice(0, 300),
+    })
     throw new Error(`创建工作树失败：${detail}`)
   }
   clearGitBranchCache()
+  logInfo('git', 'worktree created', { root, branch, base: baseRef, cwd: destination })
   return { cwd: destination, branch, base }
 }

@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { AppSettings, SdkPermissionMode, UiEvent } from '../../shared/types'
 import { mergeWorkspacePaths } from '../../shared/workspaces'
+import { logDebug, logError, logWarn } from './logger'
 
 export interface StoredSessionMeta {
   id: string
@@ -35,15 +36,28 @@ const DEFAULT_SETTINGS: AppSettings = {
 }
 
 function readJson<T>(file: string, fallback: T): T {
+  let mainFailed = false
   for (const candidate of [file, `${file}.bak`]) {
     try {
       if (!fs.existsSync(candidate)) continue
-      return JSON.parse(fs.readFileSync(candidate, 'utf8')) as T
+      const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8')) as T
+      if (candidate !== file) {
+        logWarn('store', 'recovered data file from backup', { file: path.basename(file) })
+      }
+      return parsed
     } catch (error) {
-      if (candidate === file && process.env.OH_MY_CC_DEBUG) {
-        console.warn(`[store] failed to read ${path.basename(file)}:`, error)
+      if (candidate === file) {
+        mainFailed = true
+        logWarn('store', 'failed to read data file', { file: path.basename(file), error: String(error) })
+      } else if (mainFailed) {
+        logError('store', 'failed to read data file backup', error, { file: path.basename(file) })
       }
     }
+  }
+  if (mainFailed) {
+    logWarn('store', 'using default data because the file and backup are unreadable', {
+      file: path.basename(file),
+    })
   }
   return fallback
 }
@@ -72,6 +86,7 @@ function writeJson(file: string, value: unknown): void {
     } catch {
       // Best effort cleanup of the temporary file.
     }
+    logError('store', 'failed to write data file', error, { file: path.basename(file) })
     throw error
   }
 }
@@ -167,8 +182,13 @@ export class AppStore {
   appendEvent(sessionId: string, event: UiEvent): void {
     try {
       fs.appendFileSync(this.eventFile(sessionId), JSON.stringify({ event }) + '\n', 'utf8')
-    } catch {
+    } catch (error) {
       // A failed cache write must never break a live session.
+      logWarn('store', 'failed to append a cached session event', {
+        sessionId: sessionId.slice(0, 8),
+        kind: event.kind,
+        error: error instanceof Error ? error.message : String(error),
+      })
     }
   }
 
@@ -176,8 +196,13 @@ export class AppStore {
     try {
       const body = events.map((event) => JSON.stringify({ event })).join('\n')
       fs.writeFileSync(this.eventFile(sessionId), body ? body + '\n' : '', 'utf8')
-    } catch {
+    } catch (error) {
       // Cache only.
+      logWarn('store', 'failed to rewrite cached session events', {
+        sessionId: sessionId.slice(0, 8),
+        count: events.length,
+        error: error instanceof Error ? error.message : String(error),
+      })
     }
   }
 
@@ -203,10 +228,15 @@ export class AppStore {
           }
         } catch {
           // Skip a torn last line; the rest of the log is still useful.
+          logDebug('store', 'skipped an unreadable cached event line', { sessionId: sessionId.slice(0, 8) })
         }
       }
-    } catch {
+    } catch (error) {
       // Cache only.
+      logWarn('store', 'failed to read cached session events', {
+        sessionId: sessionId.slice(0, 8),
+        error: error instanceof Error ? error.message : String(error),
+      })
     }
     if (removedLegacyCost) this.rewriteEvents(sessionId, events)
     return events
@@ -216,8 +246,12 @@ export class AppStore {
     try {
       const file = this.eventFile(sessionId)
       if (fs.existsSync(file)) fs.unlinkSync(file)
-    } catch {
+    } catch (error) {
       // Cache only. Claude Code's transcript deletion is handled by the SDK.
+      logWarn('store', 'failed to delete cached session events', {
+        sessionId: sessionId.slice(0, 8),
+        error: error instanceof Error ? error.message : String(error),
+      })
     }
   }
 }

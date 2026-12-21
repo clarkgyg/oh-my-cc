@@ -18,6 +18,7 @@ import type {
   SshTunnelInfo,
   SshTunnelInput,
 } from '../../shared/types'
+import { logDebug, logError, logInfo, logWarn } from './logger'
 
 interface StoredAuth {
   kind: SshAuthKind
@@ -106,7 +107,12 @@ export class SshService {
           host.auth &&
           ['key', 'password', 'agent'].includes(host.auth.kind),
       )
-    } catch {
+    } catch (error) {
+      if (fs.existsSync(this.file)) {
+        logWarn('ssh', 'failed to read ssh host store', error, { file: this.file })
+      } else {
+        logDebug('ssh', 'ssh host store does not exist yet')
+      }
       return []
     }
   }
@@ -206,6 +212,14 @@ export class SshService {
     else this.hosts.push(next)
     this.save()
     this.disconnectAlias(alias)
+    logInfo('ssh', 'host saved', {
+      alias,
+      host: hostname,
+      port,
+      user,
+      authKind,
+      created: index < 0,
+    })
     return this.summary(next)
   }
 
@@ -215,6 +229,7 @@ export class SshService {
     this.disconnectAlias(alias)
     this.hosts.splice(index, 1)
     this.save()
+    logInfo('ssh', 'host deleted', { alias })
   }
 
   private expandConfigFile(file: string, depth = 0): string[] {
@@ -312,6 +327,7 @@ export class SshService {
     }
     commit()
     this.save()
+    logInfo('ssh', 'ssh config imported', { imported, skipped: skipped.length })
     return { imported, skipped }
   }
 
@@ -356,6 +372,7 @@ export class SshService {
     if (existing) return Promise.resolve(existing)
     const pending = this.connecting.get(alias)
     if (pending) return pending
+    logInfo('ssh', 'connecting', { alias, host: host.host, port: host.port, user: host.user })
     const promise = new Promise<Client>((resolve, reject) => {
       const client = new Client()
       let settled = false
@@ -368,9 +385,11 @@ export class SshService {
       client.on('ready', () => {
         settled = true
         this.clients.set(alias, client)
+        logInfo('ssh', 'connected', { alias })
         resolve(client)
       })
       client.on('error', (error) => {
+        logWarn('ssh', 'connection error', error, { alias })
         if (!settled) {
           settled = true
           reject(error)
@@ -379,6 +398,7 @@ export class SshService {
       })
       client.on('close', () => {
         if (this.clients.get(alias) === client) this.clients.delete(alias)
+        logInfo('ssh', 'connection closed', { alias })
         for (const [id, terminal] of this.terminals) {
           if (terminal.client === client) {
             this.terminals.delete(id)
@@ -387,6 +407,7 @@ export class SshService {
         }
         for (const [id, tunnel] of this.tunnels) {
           if (tunnel.info.hostAlias === alias) {
+            logWarn('ssh', 'tunnel retired because the connection closed', { alias, tunnelId: id })
             this.tunnels.delete(id)
             tunnel.server.close()
             for (const socket of tunnel.sockets) socket.destroy()
@@ -397,6 +418,7 @@ export class SshService {
         const config = this.buildConfig(host)
         client.connect(config)
       } catch (error) {
+        logWarn('ssh', 'failed to prepare SSH connection', error, { alias })
         settled = true
         reject(error)
       }
@@ -418,21 +440,28 @@ export class SshService {
       this.requireHost(alias)
       const result = await this.exec(alias, 'printf "oh-my-cc-ssh-ok"', 12_000)
       if (result.error || result.code !== 0 || result.stdout.trim() !== 'oh-my-cc-ssh-ok') {
-        return { ok: false, message: result.error || result.stderr.trim() || 'SSH 命令执行失败' }
+        const failure = result.error || result.stderr.trim() || 'SSH 命令执行失败'
+        logWarn('ssh', 'connection test failed', { alias, message: failure.slice(0, 300) })
+        return { ok: false, message: failure }
       }
+      logInfo('ssh', 'connection test succeeded', { alias })
       return { ok: true, message: '连接成功' }
     } catch (error) {
+      logWarn('ssh', 'connection test failed', error, { alias })
       return { ok: false, message: error instanceof Error ? error.message : String(error) }
     }
   }
 
   async exec(alias: string, command: string, timeoutMs = 60_000): Promise<SshExecResult> {
     const startedAt = Date.now()
+    const commandPreview = command.split(/\r?\n/)[0].slice(0, 140)
+    logDebug('ssh', 'exec requested', { alias, command: commandPreview, timeoutMs })
     const base = { alias, code: null as number | null, stdout: '', stderr: '', durationMs: 0 }
     let client: Client
     try {
       client = await this.connect(alias)
     } catch (error) {
+      logWarn('ssh', 'exec failed to connect', error, { alias, commandPreview })
       return { ...base, error: error instanceof Error ? error.message : String(error), durationMs: Date.now() - startedAt }
     }
     return new Promise<SshExecResult>((resolve) => {
@@ -443,13 +472,21 @@ export class SshService {
         if (settled) return
         settled = true
         clearTimeout(timer)
-        resolve({
+        const final: SshExecResult = {
           ...base,
           ...result,
           stdout,
           stderr,
           durationMs: Date.now() - startedAt,
+        }
+        logInfo('ssh', 'exec finished', {
+          alias,
+          code: final.code,
+          durationMs: final.durationMs,
+          commandPreview,
+          ...(final.error ? { error: final.error.slice(0, 300) } : {}),
         })
+        resolve(final)
       }
       const timer = setTimeout(() => finish({ error: `命令执行超时（${Math.round(timeoutMs / 1000)}s）` }), timeoutMs)
       try {
@@ -476,6 +513,12 @@ export class SshService {
 
   async clusterExec(aliases: string[], command: string, timeoutMs = 60_000): Promise<SshExecResult[]> {
     const unique = [...new Set(aliases.filter(Boolean))]
+    const startedAt = Date.now()
+    logInfo('ssh', 'cluster exec started', {
+      hosts: unique.length,
+      commandPreview: command.split(/\r?\n/)[0].slice(0, 140),
+      timeoutMs,
+    })
     const results: SshExecResult[] = new Array(unique.length)
     let cursor = 0
     const worker = async () => {
@@ -486,6 +529,11 @@ export class SshService {
       }
     }
     await Promise.all(Array.from({ length: Math.min(8, unique.length) }, () => worker()))
+    logInfo('ssh', 'cluster exec finished', {
+      hosts: unique.length,
+      failed: results.filter((result) => result.error || result.code !== 0).length,
+      durationMs: Date.now() - startedAt,
+    })
     return results
   }
 
@@ -495,12 +543,22 @@ export class SshService {
 
   async openTerminal(input: SshTerminalOpenInput): Promise<void> {
     if (this.terminals.has(input.sessionId)) return
+    logInfo('ssh', 'opening terminal', {
+      alias: input.hostAlias,
+      sessionId: input.sessionId.slice(0, 8),
+      cols: input.cols,
+      rows: input.rows,
+    })
     const client = await this.connect(input.hostAlias)
     return new Promise<void>((resolve, reject) => {
       const cols = Math.max(20, Math.min(400, Math.floor(input.cols) || 100))
       const rows = Math.max(5, Math.min(200, Math.floor(input.rows) || 30))
       client.shell({ term: 'xterm-256color', cols, rows }, (error, stream) => {
         if (error) {
+          logWarn('ssh', 'failed to open terminal', error, {
+            alias: input.hostAlias,
+            sessionId: input.sessionId.slice(0, 8),
+          })
           reject(error)
           return
         }
@@ -513,12 +571,19 @@ export class SshService {
         })
         stream.on('close', (code?: number | null, signal?: string) => {
           if (this.terminals.get(input.sessionId)?.stream === stream) this.terminals.delete(input.sessionId)
+          logInfo('ssh', 'terminal closed', {
+            alias: input.hostAlias,
+            sessionId: input.sessionId.slice(0, 8),
+            code: code ?? null,
+            signal: signal ?? null,
+          })
           this.emitTerminal({
             type: 'exit',
             sessionId: input.sessionId,
             reason: signal ? `SSH 会话已结束（${signal}）` : `SSH 会话已结束（退出码 ${code ?? 0}）`,
           })
         })
+        logInfo('ssh', 'terminal opened', { alias: input.hostAlias, sessionId: input.sessionId.slice(0, 8) })
         resolve()
       })
     })
@@ -538,14 +603,19 @@ export class SshService {
         0,
         0,
       )
-    } catch {
+    } catch (error) {
       // The channel may be closing.
+      logDebug('ssh', 'failed to resize terminal', {
+        sessionId: sessionId.slice(0, 8),
+        error: error instanceof Error ? error.message : String(error),
+      })
     }
   }
 
   closeTerminal(sessionId: string): void {
     const terminal = this.terminals.get(sessionId)
     if (!terminal) return
+    logInfo('ssh', 'closing terminal', { alias: terminal.alias, sessionId: sessionId.slice(0, 8) })
     this.terminals.delete(sessionId)
     try {
       terminal.stream.end()
@@ -614,12 +684,14 @@ export class SshService {
         const dirRight = right.kind === 'directory' ? 0 : 1
         return dirLeft - dirRight || left.name.localeCompare(right.name)
       })
+      logDebug('ssh', 'directory listed', { alias, path: home, entries: entries.length })
       return { path: home, entries }
     })
   }
 
   async uploadFiles(alias: string, localPaths: string[], remoteDir: string): Promise<string[]> {
     const uploaded: string[] = []
+    const startedAt = Date.now()
     await this.withSftp(alias, async (sftp) => {
       for (const localPath of localPaths) {
         if (!fs.existsSync(localPath) || !fs.statSync(localPath).isFile()) throw new Error(`本地文件不存在：${localPath}`)
@@ -630,16 +702,24 @@ export class SshService {
         uploaded.push(remotePath)
       }
     })
+    logInfo('ssh', 'files uploaded', {
+      alias,
+      count: uploaded.length,
+      remoteDir,
+      durationMs: Date.now() - startedAt,
+    })
     return uploaded
   }
 
   async downloadFile(alias: string, remotePath: string, localPath: string): Promise<void> {
+    const startedAt = Date.now()
     fs.mkdirSync(path.dirname(localPath), { recursive: true })
     await this.withSftp(alias, (sftp) =>
       new Promise<void>((resolve, reject) => {
         sftp.fastGet(remotePath, localPath, (error) => (error ? reject(error) : resolve()))
       }),
     )
+    logInfo('ssh', 'file downloaded', { alias, remotePath, localPath, durationMs: Date.now() - startedAt })
   }
 
   listTunnels(): SshTunnelInfo[] {
@@ -672,6 +752,12 @@ export class SshService {
         .then((client) => {
           client.forwardOut('127.0.0.1', socket.remotePort ?? 0, remoteHost, remotePort, (error, stream) => {
             if (error) {
+              logWarn('ssh', 'tunnel forward failed', {
+                alias: hostAlias,
+                remoteHost,
+                remotePort,
+                error: error.message,
+              })
               cleanup()
               return
             }
@@ -702,18 +788,31 @@ export class SshService {
       createdAt: Date.now(),
     }
     this.tunnels.set(id, { info, server, sockets })
+    logInfo('ssh', 'tunnel started', {
+      alias: hostAlias,
+      tunnelId: id,
+      localPort: address.port,
+      remoteHost,
+      remotePort,
+    })
     return info
   }
 
   async stopTunnel(id: string): Promise<void> {
     const tunnel = this.tunnels.get(id)
     if (!tunnel) return
+    logInfo('ssh', 'tunnel stopped', { tunnelId: id, alias: tunnel.info.hostAlias, localPort: tunnel.info.localPort })
     this.tunnels.delete(id)
     for (const socket of tunnel.sockets) socket.destroy()
     await new Promise<void>((resolve) => tunnel.server.close(() => resolve()))
   }
 
   dispose(): void {
+    logInfo('ssh', 'disposing SSH service', {
+      clients: this.clients.size,
+      terminals: this.terminals.size,
+      tunnels: this.tunnels.size,
+    })
     for (const id of [...this.terminals.keys()]) this.closeTerminal(id)
     for (const tunnel of this.tunnels.values()) {
       for (const socket of tunnel.sockets) socket.destroy()

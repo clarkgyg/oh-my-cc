@@ -18,6 +18,7 @@ import { getGitWorkspaceInfo } from './host/git'
 import { SessionManager } from './host/SessionManager'
 import { SshService } from './host/sshService'
 import { AppStore } from './host/store'
+import { getLogDirectory, initLogger, logDebug, logError, logInfo, logWarn } from './host/logger'
 
 let mainWindow: BrowserWindow | null = null
 let manager: SessionManager | null = null
@@ -27,13 +28,20 @@ let claudeInfo: ResolvedClaude
 
 const UI_PERMISSION_MODES = new Set<string>(PERMISSION_MODES.map((mode) => mode.id))
 
-function seedUserDataDirectory(previous: string, next: string): void {
-  if (!fs.existsSync(previous)) return
+interface SeedResult {
+  skipped: boolean
+  copied: string[]
+  failed: Array<{ name: string; error: string }>
+}
+
+function seedUserDataDirectory(previous: string, next: string): SeedResult {
+  const result: SeedResult = { skipped: false, copied: [], failed: [] }
+  if (!fs.existsSync(previous)) return { ...result, skipped: true }
   const alreadyPopulated =
     fs.existsSync(path.join(next, 'settings.json')) ||
     fs.existsSync(path.join(next, 'sessions.json')) ||
     fs.existsSync(path.join(next, 'events'))
-  if (alreadyPopulated) return
+  if (alreadyPopulated) return { ...result, skipped: true }
   for (const name of [
     'settings.json',
     'settings.json.bak',
@@ -45,8 +53,9 @@ function seedUserDataDirectory(previous: string, next: string): void {
     if (!fs.existsSync(source)) continue
     try {
       fs.copyFileSync(source, path.join(next, name))
+      result.copied.push(name)
     } catch (error) {
-      console.warn(`[host] failed to copy ${name} into the new data directory:`, error)
+      result.failed.push({ name, error: error instanceof Error ? error.message : String(error) })
     }
   }
   for (const name of ['events', 'Local Storage']) {
@@ -54,10 +63,12 @@ function seedUserDataDirectory(previous: string, next: string): void {
     if (!fs.existsSync(source)) continue
     try {
       fs.cpSync(source, path.join(next, name), { recursive: true })
+      result.copied.push(name)
     } catch (error) {
-      console.warn(`[host] failed to copy ${name} into the new data directory:`, error)
+      result.failed.push({ name, error: error instanceof Error ? error.message : String(error) })
     }
   }
+  return result
 }
 
 /**
@@ -67,24 +78,92 @@ function seedUserDataDirectory(previous: string, next: string): void {
  * the app is ready. A brand-new target directory is seeded from the previous
  * default location; the old directory is left untouched as a backup.
  */
-function resolveUserDataDirectory(): string {
+interface UserDataResolution {
+  dataDir: string
+  defaultDir: string
+  relocated: boolean
+  seed: SeedResult | null
+}
+
+function resolveUserDataDirectory(): UserDataResolution {
   const defaultDir = app.getPath('userData')
   const requested = process.env.OH_MY_CC_DATA_DIR?.trim()
-  if (!requested) return defaultDir
+  if (!requested) return { dataDir: defaultDir, defaultDir, relocated: false, seed: null }
   const resolved = path.resolve(requested)
   const sameDir =
     process.platform === 'win32'
       ? resolved.toLowerCase() === defaultDir.toLowerCase()
       : resolved === defaultDir
-  if (sameDir) return defaultDir
+  if (sameDir) return { dataDir: defaultDir, defaultDir, relocated: false, seed: null }
   fs.mkdirSync(resolved, { recursive: true })
   app.setPath('userData', resolved)
   app.setPath('sessionData', resolved)
-  seedUserDataDirectory(defaultDir, resolved)
-  return resolved
+  const seed = seedUserDataDirectory(defaultDir, resolved)
+  return { dataDir: resolved, defaultDir, relocated: true, seed }
 }
 
-const dataDirectory = resolveUserDataDirectory()
+const userDataResolution = resolveUserDataDirectory()
+const dataDirectory = userDataResolution.dataDir
+const processStartedAt = Date.now()
+
+initLogger({
+  dataDir: dataDirectory,
+  level: process.env.OH_MY_CC_DEBUG ? 'debug' : 'info',
+  retentionDays: 30,
+})
+logInfo('startup', 'application starting', {
+  version: app.getVersion(),
+  electron: process.versions.electron,
+  chrome: process.versions.chrome,
+  node: process.versions.node,
+  platform: process.platform,
+  arch: process.arch,
+  dataDir: dataDirectory,
+  defaultUserDataDir: userDataResolution.defaultDir,
+  relocated: userDataResolution.relocated,
+  logLevel: process.env.OH_MY_CC_DEBUG ? 'debug' : 'info',
+})
+if (userDataResolution.relocated && userDataResolution.seed) {
+  const seed = userDataResolution.seed
+  if (seed.skipped) {
+    logInfo('startup', 'userData target already populated; migration skipped', {
+      from: userDataResolution.defaultDir,
+      to: dataDirectory,
+    })
+  } else if (seed.copied.length === 0 && seed.failed.length === 0) {
+    logInfo('startup', 'no legacy userData found to migrate', {
+      from: userDataResolution.defaultDir,
+      to: dataDirectory,
+    })
+  } else {
+    logInfo('startup', 'userData seeded from previous location', {
+      from: userDataResolution.defaultDir,
+      to: dataDirectory,
+      copied: seed.copied,
+      failed: seed.failed,
+    })
+  }
+}
+
+// Log crash diagnostics without changing Node's default crash handling.
+process.on('uncaughtExceptionMonitor', (error, origin) => {
+  logError('process', 'uncaught exception', error, { origin })
+})
+process.on('warning', (warning) => {
+  logWarn('process', 'node warning', {
+    name: warning.name,
+    code: (warning as NodeJS.ErrnoException).code,
+    message: warning.message,
+  })
+})
+app.on('child-process-gone', (_event, details) => {
+  logError('electron', 'child process gone', undefined, {
+    type: details.type,
+    reason: details.reason,
+    exitCode: details.exitCode,
+    serviceName: details.serviceName,
+  })
+})
 
 function assertPermissionMode(mode: unknown): asserts mode is UiPermissionMode {
   if (typeof mode !== 'string' || !UI_PERMISSION_MODES.has(mode)) {
@@ -103,7 +182,10 @@ if (process.env.OH_MY_CC_REMOTE_DEBUG_PORT) {
 
 const singleInstance = app.requestSingleInstanceLock()
 if (!singleInstance) {
+  logWarn('startup', 'another instance already holds the single-instance lock; quitting this process')
   app.quit()
+} else {
+  logDebug('startup', 'single-instance lock acquired')
 }
 
 function sendEvent(event: HostEvent): void {
@@ -114,6 +196,12 @@ function sendEvent(event: HostEvent): void {
 
 async function refreshClaude(): Promise<void> {
   claudeInfo = await resolveClaude(settings.claudeExecutablePath)
+  logInfo('claude', 'resolved local Claude Code executable', {
+    path: claudeInfo.path,
+    version: claudeInfo.version,
+    error: claudeInfo.error,
+    override: Boolean(settings.claudeExecutablePath || process.env.OH_MY_CC_CLAUDE_EXE),
+  })
 }
 
 function preloadPath(): string {
@@ -157,12 +245,38 @@ function createWindow(): void {
     },
   })
 
-  mainWindow.on('ready-to-show', () => mainWindow?.show())
+  const webContents = mainWindow.webContents
+  webContents.on('did-finish-load', () => {
+    logInfo('window', 'renderer finished loading', { msSinceStart: Date.now() - processStartedAt })
+  })
+  webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+    logWarn('window', 'renderer failed to load', { errorCode, errorDescription, validatedURL })
+  })
+  webContents.on('preload-error', (_event, preloadPath, error) => {
+    logError('window', 'preload script failed', error, { preloadPath })
+  })
+  webContents.on('render-process-gone', (_event, details) => {
+    logError('electron', 'renderer process gone', undefined, {
+      reason: details.reason,
+      exitCode: details.exitCode,
+    })
+  })
+  webContents.on('unresponsive', () => logWarn('window', 'renderer became unresponsive'))
+  webContents.on('responsive', () => logInfo('window', 'renderer responsive again'))
+
+  mainWindow.on('ready-to-show', () => {
+    logInfo('window', 'window ready to show', { msSinceStart: Date.now() - processStartedAt })
+    mainWindow?.show()
+  })
   mainWindow.on('closed', () => {
+    logInfo('window', 'window closed')
     mainWindow = null
   })
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+  webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      logDebug('window', 'opening external link in the system browser', { url })
+      void shell.openExternal(url)
+    }
     return { action: 'deny' }
   })
 
@@ -177,8 +291,33 @@ function createWindow(): void {
   }
 }
 
+type IpcHandler = (event: Electron.IpcMainInvokeEvent, ...args: any[]) => unknown
+
+function handleIpc(channel: string, listener: IpcHandler): void {
+  ipcMain.handle(channel, async (event, ...args) => {
+    try {
+      return await listener(event, ...args)
+    } catch (error) {
+      logError('ipc', 'IPC handler failed', error, { channel })
+      throw error
+    }
+  })
+}
+
+function registerRendererErrorLogging(): void {
+  ipcMain.on(IPC.rendererError, (_event, payload: unknown) => {
+    if (!payload || typeof payload !== 'object') return
+    const data = payload as { kind?: unknown; message?: unknown; stack?: unknown }
+    const message = typeof data.message === 'string' ? data.message.slice(0, 1500) : 'renderer error'
+    const kind = typeof data.kind === 'string' ? data.kind.slice(0, 40) : 'error'
+    const stack = typeof data.stack === 'string' ? data.stack.slice(0, 3000) : undefined
+    logError('renderer', message, undefined, { kind, ...(stack ? { stack } : {}) })
+  })
+}
+
 function registerIpc(): void {
-  ipcMain.handle(IPC.bootstrap, async (): Promise<BootstrapData> => {
+  registerRendererErrorLogging()
+  handleIpc(IPC.bootstrap, async (): Promise<BootstrapData> => {
     if (!manager) throw new Error('Host 尚未初始化。')
     const sessions = await manager.bootstrap()
     await refreshClaude()
@@ -194,7 +333,7 @@ function registerIpc(): void {
     }
   })
 
-  ipcMain.handle(IPC.chooseFolder, async (): Promise<string | null> => {
+  handleIpc(IPC.chooseFolder, async (): Promise<string | null> => {
     const options: Electron.OpenDialogOptions = {
       title: '选择项目文件夹',
       defaultPath: settings.lastFolder ?? undefined,
@@ -210,12 +349,13 @@ function registerIpc(): void {
     }
     manager?.getStore().saveSettings(settings)
     sendEvent({ type: 'settings', settings })
+    logInfo('settings', 'workspace folder chosen', { folder: chosen })
     return chosen
   })
 
-  ipcMain.handle(IPC.getSettings, async (): Promise<AppSettings> => settings)
+  handleIpc(IPC.getSettings, async (): Promise<AppSettings> => settings)
 
-  ipcMain.handle(IPC.updateSettings, async (_event, patch: Partial<AppSettings>): Promise<AppSettings> => {
+  handleIpc(IPC.updateSettings, async (_event, patch: Partial<AppSettings>): Promise<AppSettings> => {
     settings = {
       ...settings,
       ...patch,
@@ -234,23 +374,42 @@ function registerIpc(): void {
     manager?.getStore().saveSettings(settings)
     await refreshClaude()
     sendEvent({ type: 'settings', settings })
+    logInfo('settings', 'settings updated', {
+      changed: Object.keys(patch),
+      allowBypassPermissions: settings.allowBypassPermissions,
+      claudeExecutablePath: settings.claudeExecutablePath,
+      workspaces: settings.workspaces.length,
+    })
     return settings
   })
 
-  ipcMain.handle(IPC.openPath, async (_event, target: string): Promise<string> => {
+  handleIpc(IPC.openPath, async (_event, target: string): Promise<string> => {
     if (typeof target !== 'string' || !target.trim()) return '路径为空。'
     if (!fs.existsSync(target)) return '路径不存在。'
     return shell.openPath(target)
   })
 
-  ipcMain.handle(IPC.listSessions, async () => manager?.listSessions() ?? [])
+  handleIpc(IPC.openLogDirectory, async (): Promise<string> => {
+    const dir = getLogDirectory()
+    if (!dir) return '日志目录尚未初始化。'
+    fs.mkdirSync(dir, { recursive: true })
+    const error = await shell.openPath(dir)
+    if (error) {
+      logWarn('logs', 'failed to open log directory', { dir, error })
+      return error
+    }
+    logInfo('logs', 'opened log directory', { dir })
+    return ''
+  })
 
-  ipcMain.handle(IPC.getSession, async (_event, id: string) => {
+  handleIpc(IPC.listSessions, async () => manager?.listSessions() ?? [])
+
+  handleIpc(IPC.getSession, async (_event, id: string) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     return manager.getDetail(id)
   })
 
-  ipcMain.handle(IPC.createSession, async (_event, input: CreateSessionInput) => {
+  handleIpc(IPC.createSession, async (_event, input: CreateSessionInput) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     if (!input || typeof input !== 'object') throw new Error('无效的会话参数。')
     assertPermissionMode(input.permissionMode)
@@ -265,72 +424,72 @@ function registerIpc(): void {
     return detail
   })
 
-  ipcMain.handle(IPC.sendMessage, async (_event, id: string, text: string, attachments?: AttachmentPayload[]) => {
+  handleIpc(IPC.sendMessage, async (_event, id: string, text: string, attachments?: AttachmentPayload[]) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     await manager.sendMessage(id, text, attachments ?? [])
   })
 
-  ipcMain.handle(IPC.interrupt, async (_event, id: string) => {
+  handleIpc(IPC.interrupt, async (_event, id: string) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     await manager.interrupt(id)
   })
 
-  ipcMain.handle(IPC.stopBackgroundTask, async (_event, id: string, taskId: string) => {
+  handleIpc(IPC.stopBackgroundTask, async (_event, id: string, taskId: string) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     await manager.stopBackgroundTask(id, taskId)
   })
 
-  ipcMain.handle(IPC.getContextUsage, async (_event, id: string) => {
+  handleIpc(IPC.getContextUsage, async (_event, id: string) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     return manager.getContextUsage(id)
   })
 
-  ipcMain.handle(IPC.getTokenUsage, async (_event, id: string) => {
+  handleIpc(IPC.getTokenUsage, async (_event, id: string) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     return manager.getTokenUsage(id)
   })
 
-  ipcMain.handle(IPC.setPermissionMode, async (_event, id: string, mode: UiPermissionMode) => {
+  handleIpc(IPC.setPermissionMode, async (_event, id: string, mode: UiPermissionMode) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     assertPermissionMode(mode)
     return manager.setPermissionMode(id, mode)
   })
 
-  ipcMain.handle(IPC.setModel, async (_event, id: string, model: string) => {
+  handleIpc(IPC.setModel, async (_event, id: string, model: string) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     await manager.setModel(id, model)
   })
 
-  ipcMain.handle(IPC.setEffort, async (_event, id: string, effort: string | null) => {
+  handleIpc(IPC.setEffort, async (_event, id: string, effort: string | null) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     await manager.setEffort(id, effort)
   })
 
-  ipcMain.handle(IPC.getModelCatalog, async (_event, cwd?: string) => {
+  handleIpc(IPC.getModelCatalog, async (_event, cwd?: string) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     return manager.getModelCatalog(cwd)
   })
 
-  ipcMain.handle(IPC.getDefaultEffort, async (_event, cwd?: string) => {
+  handleIpc(IPC.getDefaultEffort, async (_event, cwd?: string) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     return manager.getDefaultEffort(cwd)
   })
 
-  ipcMain.handle(IPC.listFileReferences, async (_event, cwd: string, query: string) => {
+  handleIpc(IPC.listFileReferences, async (_event, cwd: string, query: string) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     return manager.listFileReferences(cwd, query)
   })
 
-  ipcMain.handle(IPC.listSlashCommands, async (_event, cwd?: string) => {
+  handleIpc(IPC.listSlashCommands, async (_event, cwd?: string) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     return manager.getSlashCommandCatalog(cwd)
   })
 
-  ipcMain.handle(IPC.getGitWorkspaceInfo, async (_event, cwd: string) => {
+  handleIpc(IPC.getGitWorkspaceInfo, async (_event, cwd: string) => {
     return getGitWorkspaceInfo(cwd)
   })
 
-  ipcMain.handle(IPC.readImageAttachment, async (_event, target: string): Promise<string | null> => {
+  handleIpc(IPC.readImageAttachment, async (_event, target: string): Promise<string | null> => {
     try {
       if (typeof target !== 'string' || !target) return null
       const stat = await fs.promises.stat(target)
@@ -346,41 +505,45 @@ function registerIpc(): void {
       if (!mime) return null
       const data = await fs.promises.readFile(target)
       return `data:${mime};base64,${data.toString('base64')}`
-    } catch {
+    } catch (error) {
+      logDebug('attachments', 'failed to read an image attachment for preview', {
+        path: target,
+        error: error instanceof Error ? error.message : String(error),
+      })
       return null
     }
   })
 
-  ipcMain.handle(IPC.listSshHosts, async () => sshService?.listHosts() ?? [])
-  ipcMain.handle(IPC.saveSshHost, async (_event, input: Parameters<SshService['saveHost']>[0]) => {
+  handleIpc(IPC.listSshHosts, async () => sshService?.listHosts() ?? [])
+  handleIpc(IPC.saveSshHost, async (_event, input: Parameters<SshService['saveHost']>[0]) => {
     if (!sshService) throw new Error('SSH 服务尚未初始化。')
     return sshService.saveHost(input)
   })
-  ipcMain.handle(IPC.deleteSshHost, async (_event, alias: string) => {
+  handleIpc(IPC.deleteSshHost, async (_event, alias: string) => {
     sshService?.deleteHost(alias)
   })
-  ipcMain.handle(IPC.importSshConfig, async () => {
+  handleIpc(IPC.importSshConfig, async () => {
     if (!sshService) throw new Error('SSH 服务尚未初始化。')
     return sshService.importSshConfig()
   })
-  ipcMain.handle(IPC.testSshHost, async (_event, alias: string) => {
+  handleIpc(IPC.testSshHost, async (_event, alias: string) => {
     if (!sshService) throw new Error('SSH 服务尚未初始化。')
     return sshService.testHost(alias)
   })
-  ipcMain.handle(IPC.execSshCommand, async (_event, alias: string, command: string, timeoutMs?: number) => {
+  handleIpc(IPC.execSshCommand, async (_event, alias: string, command: string, timeoutMs?: number) => {
     if (!sshService) throw new Error('SSH 服务尚未初始化。')
     return sshService.exec(alias, command, timeoutMs)
   })
-  ipcMain.handle(IPC.clusterSshExec, async (_event, aliases: string[], command: string, timeoutMs?: number) => {
+  handleIpc(IPC.clusterSshExec, async (_event, aliases: string[], command: string, timeoutMs?: number) => {
     if (!sshService) throw new Error('SSH 服务尚未初始化。')
     return sshService.clusterExec(aliases, command, timeoutMs)
   })
-  ipcMain.handle(IPC.chooseSshUploadFiles, async () => {
+  handleIpc(IPC.chooseSshUploadFiles, async () => {
     const options: Electron.OpenDialogOptions = { title: '选择要上传的文件', properties: ['openFile', 'multiSelections'] }
     const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
     return result.canceled ? [] : result.filePaths
   })
-  ipcMain.handle(IPC.chooseSshDownloadPath, async (_event, defaultName: string) => {
+  handleIpc(IPC.chooseSshDownloadPath, async (_event, defaultName: string) => {
     const options: Electron.SaveDialogOptions = {
       title: '选择下载保存位置',
       defaultPath: path.join(app.getPath('downloads'), path.basename(defaultName || 'download')),
@@ -388,42 +551,42 @@ function registerIpc(): void {
     const result = mainWindow ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options)
     return result.canceled || !result.filePath ? null : result.filePath
   })
-  ipcMain.handle(IPC.listSshDirectory, async (_event, alias: string, target?: string) => {
+  handleIpc(IPC.listSshDirectory, async (_event, alias: string, target?: string) => {
     if (!sshService) throw new Error('SSH 服务尚未初始化。')
     return sshService.listDirectory(alias, target)
   })
-  ipcMain.handle(IPC.uploadSshFiles, async (_event, alias: string, localPaths: string[], remoteDir: string) => {
+  handleIpc(IPC.uploadSshFiles, async (_event, alias: string, localPaths: string[], remoteDir: string) => {
     if (!sshService) throw new Error('SSH 服务尚未初始化。')
     return sshService.uploadFiles(alias, localPaths, remoteDir)
   })
-  ipcMain.handle(IPC.downloadSshFile, async (_event, alias: string, remotePath: string, localPath: string) => {
+  handleIpc(IPC.downloadSshFile, async (_event, alias: string, remotePath: string, localPath: string) => {
     if (!sshService) throw new Error('SSH 服务尚未初始化。')
     await sshService.downloadFile(alias, remotePath, localPath)
   })
-  ipcMain.handle(IPC.listSshTunnels, async () => sshService?.listTunnels() ?? [])
-  ipcMain.handle(IPC.startSshTunnel, async (_event, input: Parameters<SshService['startTunnel']>[0]) => {
+  handleIpc(IPC.listSshTunnels, async () => sshService?.listTunnels() ?? [])
+  handleIpc(IPC.startSshTunnel, async (_event, input: Parameters<SshService['startTunnel']>[0]) => {
     if (!sshService) throw new Error('SSH 服务尚未初始化。')
     return sshService.startTunnel(input)
   })
-  ipcMain.handle(IPC.stopSshTunnel, async (_event, id: string) => {
+  handleIpc(IPC.stopSshTunnel, async (_event, id: string) => {
     if (!sshService) throw new Error('SSH 服务尚未初始化。')
     return sshService.stopTunnel(id)
   })
-  ipcMain.handle(IPC.sshTerminalOpen, async (_event, input: Parameters<SshService['openTerminal']>[0]) => {
+  handleIpc(IPC.sshTerminalOpen, async (_event, input: Parameters<SshService['openTerminal']>[0]) => {
     if (!sshService) throw new Error('SSH 服务尚未初始化。')
     return sshService.openTerminal(input)
   })
-  ipcMain.handle(IPC.sshTerminalWrite, async (_event, sessionId: string, data: string) => {
+  handleIpc(IPC.sshTerminalWrite, async (_event, sessionId: string, data: string) => {
     sshService?.writeTerminal(sessionId, data)
   })
-  ipcMain.handle(IPC.sshTerminalResize, async (_event, sessionId: string, cols: number, rows: number) => {
+  handleIpc(IPC.sshTerminalResize, async (_event, sessionId: string, cols: number, rows: number) => {
     sshService?.resizeTerminal(sessionId, cols, rows)
   })
-  ipcMain.handle(IPC.sshTerminalClose, async (_event, sessionId: string) => {
+  handleIpc(IPC.sshTerminalClose, async (_event, sessionId: string) => {
     sshService?.closeTerminal(sessionId)
   })
 
-  ipcMain.handle(
+  handleIpc(
     IPC.respondPermission,
     async (_event, id: string, requestId: string, decision: PermissionDecision, message?: string) => {
       if (!manager) throw new Error('Host 尚未初始化。')
@@ -431,23 +594,24 @@ function registerIpc(): void {
     },
   )
 
-  ipcMain.handle(IPC.renameSession, async (_event, id: string, title: string) => {
+  handleIpc(IPC.renameSession, async (_event, id: string, title: string) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     await manager.renameSession(id, title)
   })
 
-  ipcMain.handle(IPC.setArchived, async (_event, id: string, archived: boolean) => {
+  handleIpc(IPC.setArchived, async (_event, id: string, archived: boolean) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     await manager.setArchived(id, archived)
   })
 
-  ipcMain.handle(IPC.deleteSession, async (_event, id: string) => {
+  handleIpc(IPC.deleteSession, async (_event, id: string) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     await manager.deleteSession(id)
   })
 }
 
 app.on('second-instance', () => {
+  logInfo('startup', 'second instance launch requested; focusing the existing window')
   if (mainWindow) {
     if (mainWindow.isMinimized()) mainWindow.restore()
     mainWindow.focus()
@@ -455,10 +619,25 @@ app.on('second-instance', () => {
 })
 
 app.whenReady().then(async () => {
+  logInfo('startup', 'app ready', { msSinceStart: Date.now() - processStartedAt })
   app.setAppUserModelId('com.ohmycc.desktop')
   const dataDir = dataDirectory
   settings = new AppStore(dataDir).loadSettings()
+  logInfo('startup', 'settings loaded', {
+    allowBypassPermissions: settings.allowBypassPermissions,
+    claudeExecutablePath: settings.claudeExecutablePath,
+    workspaces: settings.workspaces.length,
+  })
   await refreshClaude()
+  let safeStorageAvailable = false
+  try {
+    safeStorageAvailable = safeStorage.isEncryptionAvailable()
+  } catch {
+    safeStorageAvailable = false
+  }
+  if (!safeStorageAvailable) {
+    logWarn('security', 'OS safeStorage is unavailable; SSH credentials use base64 fallback storage')
+  }
   sshService = new SshService(
     dataDir,
     (event) => {
@@ -509,10 +688,12 @@ app.whenReady().then(async () => {
 })
 
 app.on('window-all-closed', () => {
+  logDebug('startup', 'all windows closed')
   if (process.platform !== 'darwin') app.quit()
 })
 
 app.on('before-quit', () => {
+  logInfo('startup', 'application quitting')
   manager?.disposeAll()
   sshService?.dispose()
 })

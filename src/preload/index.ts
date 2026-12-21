@@ -35,6 +35,10 @@ const api: OhMyCcApi = {
   getSettings: () => ipcRenderer.invoke(IPC.getSettings) as Promise<AppSettings>,
   updateSettings: (patch) => ipcRenderer.invoke(IPC.updateSettings, patch) as Promise<AppSettings>,
   openPath: (target) => ipcRenderer.invoke(IPC.openPath, target) as Promise<string>,
+  openLogDirectory: () => ipcRenderer.invoke(IPC.openLogDirectory) as Promise<string>,
+  reportRendererError: (kind, message, stack) => {
+    ipcRenderer.send(IPC.rendererError, { kind, message, ...(stack ? { stack } : {}) })
+  },
   createSession: (input: CreateSessionInput) =>
     ipcRenderer.invoke(IPC.createSession, input) as Promise<SessionDetail>,
   getSession: (id: string) => ipcRenderer.invoke(IPC.getSession, id) as Promise<SessionDetail>,
