@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import type { CreateSessionWorktreeInput, ModelOption, UiPermissionMode } from '@shared/types'
 import { mergeWorkspacePaths } from '@shared/workspaces'
@@ -22,6 +22,8 @@ export function NewSession() {
 
   const [cwd, setCwd] = useState(settings.lastFolder ?? settings.workspaces[0] ?? '')
   const [mode, setMode] = useState<UiPermissionMode>('default')
+  // Once the user picks a mode explicitly, later default-mode fetches must not overwrite it.
+  const modeTouchedRef = useRef(false)
   const [model, setModel] = useState<string | undefined>(undefined)
   const [effort, setEffort] = useState<string | undefined>(undefined)
   const [defaultEffort, setDefaultEffort] = useState<string | undefined>(undefined)
@@ -53,6 +55,8 @@ export function NewSession() {
     setEffort(undefined)
     setDefaultEffort(undefined)
     setModels([])
+    modeTouchedRef.current = false
+    setMode('default')
     if (!cwd) {
       setModelsLoading(false)
       return () => {
@@ -67,6 +71,26 @@ export function NewSession() {
       })
       .catch(() => {
         // The default effort is only a slider starting position.
+      })
+    window.ohMyCc
+      .getDefaultPermissionMode(cwd)
+      .then((result) => {
+        if (!alive || modeTouchedRef.current) return
+        setMode(result.mode)
+        if (result.fallbackReason === 'bypass-locked') {
+          toast(
+            '本机 Claude Code 配置的默认权限是“绕过权限”，但应用设置尚未开启该模式；当前先使用“手动批准”。可在权限菜单中确认启用。',
+            'info',
+          )
+        } else if (result.fallbackReason === 'unsupported-mode') {
+          toast(
+            `本机 Claude Code 配置的默认权限“${result.rawMode ?? ''}”暂不支持，当前使用“手动批准”。`,
+            'info',
+          )
+        }
+      })
+      .catch(() => {
+        // Keep the manual-approval fallback when the local default cannot be read.
       })
     window.ohMyCc
       .getModelCatalog(cwd)
@@ -115,7 +139,9 @@ export function NewSession() {
     setSending(true)
     const id = await createSession({
       cwd,
-      permissionMode: mode,
+      // No explicit pick: let the main process resolve the local Claude default
+      // (avoids a race when the user sends before the default mode fetch finishes).
+      ...(modeTouchedRef.current ? { permissionMode: mode } : {}),
       model,
       ...(effort ? { effort } : {}),
       text: text.trim(),
@@ -166,7 +192,10 @@ export function NewSession() {
           autoFocus
           large
           placeholder="描述你想完成的任务…"
-          onCycleMode={() => setMode(nextEnabledMode(mode, settings.allowBypassPermissions))}
+          onCycleMode={() => {
+            modeTouchedRef.current = true
+            setMode(nextEnabledMode(mode, settings.allowBypassPermissions))
+          }}
           attachments={attachments}
           onAddAttachments={addFiles}
           onRemoveAttachment={removeAttachment}
@@ -174,7 +203,10 @@ export function NewSession() {
             <>
               <ModeMenu
                 value={mode}
-                onChange={(next) => setMode(next)}
+                onChange={(next) => {
+                  modeTouchedRef.current = true
+                  setMode(next)
+                }}
                 allowBypass={settings.allowBypassPermissions}
               />
               <ModelMenu
@@ -195,7 +227,7 @@ export function NewSession() {
           <span className="dot-separator">·</span>
           <span>{runtime.claudeVersion ? `Claude Code ${runtime.claudeVersion.replace(/\s*\(Claude Code\)\s*$/i, '')}` : 'Claude Code 未就绪'}</span>
           <span className="dot-separator">·</span>
-          <span>模型列表来自本机 Claude Code 配置</span>
+          <span>模型与默认权限来自本机 Claude Code 配置</span>
         </div>
       </div>
     </div>

@@ -5,11 +5,13 @@ import path from 'node:path'
 import {
   archiveSession,
   deleteSession as deleteClaudeSession,
+  filterEscalatingDefaultMode,
   getSessionInfo,
   getSessionMessages,
   listSessions,
   query,
   renameSession,
+  resolveSettings,
   unarchiveSession,
   type Query,
   type SDKSessionInfo,
@@ -188,6 +190,11 @@ export class SessionManager {
   private readonly modelCatalogPending = new Map<string, Promise<ModelOption[]>>()
   private readonly defaultEffortCache = new Map<string, { checkedAt: number; effort: string | null }>()
   private readonly defaultEffortPending = new Map<string, Promise<string | null>>()
+  private readonly defaultPermissionModeCache = new Map<
+    string,
+    { checkedAt: number; mode: SdkPermissionMode | null }
+  >()
+  private readonly defaultPermissionModePending = new Map<string, Promise<SdkPermissionMode | null>>()
   private readonly commandCatalogCache = new Map<string, { checkedAt: number; commands: SlashCommandOption[] }>()
   private readonly commandCatalogPending = new Map<string, Promise<SlashCommandOption[]>>()
   private readonly gitBranches = new Map<string, string | undefined>()
@@ -897,10 +904,11 @@ export class SessionManager {
     if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error('所选工作目录不存在，请重新选择。')
     if (!text) throw new Error('请输入内容。')
     if (!this.deps.getClaudeExe()) throw new Error('没有找到原生 Claude Code 可执行文件（claude.exe）。请先在设置里指定路径。')
+    const permissionMode: UiPermissionMode = input.permissionMode ?? 'default'
     logInfo('session', 'creating session', {
       cwd,
       worktree: Boolean(input.worktree),
-      permissionMode: input.permissionMode,
+      permissionMode,
       model: input.model ?? null,
       effort: input.effort ?? null,
       attachments: attachmentsList.length,
@@ -922,7 +930,7 @@ export class SessionManager {
       requestedModel,
       requestedModelAt: requestedModel ? now : undefined,
       requestedEffort,
-      permissionMode: input.permissionMode as SdkPermissionMode,
+      permissionMode: permissionMode as SdkPermissionMode,
       permissionModeAt: now,
       title: makeTitle(text),
       started: false,
@@ -1329,6 +1337,76 @@ export class SessionManager {
       } catch {
         // The short-lived catalog process is going away.
       }
+    }
+  }
+
+  /**
+   * Default permission mode Claude Code itself would start a session with for
+   * this workspace: `permissions.defaultMode` merged from user/project/local
+   * settings, with the same trust filter the CLI applies to repo-committed
+   * escalating modes. Uses the SDK settings resolver, so no CLI is spawned.
+   */
+  async getDefaultPermissionMode(cwd?: string): Promise<SdkPermissionMode | null> {
+    let target = cwd?.trim() || os.homedir()
+    try {
+      if (!fs.statSync(target).isDirectory()) target = os.homedir()
+    } catch {
+      target = os.homedir()
+    }
+    const key = target.toLowerCase()
+    const cached = this.defaultPermissionModeCache.get(key)
+    if (cached && Date.now() - cached.checkedAt < 60_000) return cached.mode
+    const pending = this.defaultPermissionModePending.get(key)
+    if (pending) return pending
+    const promise = this.loadDefaultPermissionMode(target)
+      .then((mode) => {
+        this.defaultPermissionModeCache.set(key, { checkedAt: Date.now(), mode })
+        return mode
+      })
+      .finally(() => {
+        this.defaultPermissionModePending.delete(key)
+      })
+    this.defaultPermissionModePending.set(key, promise)
+    return promise
+  }
+
+  private async loadDefaultPermissionMode(cwd: string): Promise<SdkPermissionMode | null> {
+    try {
+      const resolved = await resolveSettings({ cwd, settingSources: ['user', 'project', 'local'] })
+      const effective = filterEscalatingDefaultMode(resolved)
+      const raw = effective?.permissions?.defaultMode
+      if (
+        raw === 'bypassPermissions' &&
+        effective?.permissions?.disableBypassPermissionsMode === 'disable'
+      ) {
+        logWarn('permission', 'local Claude settings disable bypassPermissions; defaulting to manual approval', {
+          cwd,
+        })
+        return 'default'
+      }
+      if (
+        raw === 'default' ||
+        raw === 'acceptEdits' ||
+        raw === 'plan' ||
+        raw === 'auto' ||
+        raw === 'bypassPermissions' ||
+        raw === 'dontAsk'
+      ) {
+        logInfo('permission', 'resolved local Claude default permission mode', { cwd, mode: raw })
+        return raw
+      }
+      if (raw !== undefined) {
+        logWarn('permission', 'unsupported local Claude default permission mode', {
+          cwd,
+          mode: String(raw),
+        })
+      } else {
+        logDebug('permission', 'local Claude settings define no default permission mode', { cwd })
+      }
+      return null
+    } catch (error) {
+      logWarn('permission', 'failed to resolve local Claude default permission mode', error, { cwd })
+      return null
     }
   }
 

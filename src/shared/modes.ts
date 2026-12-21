@@ -49,6 +49,22 @@ export function modeLabel(mode: SdkPermissionMode | undefined): string {
   return MODE_BY_ID[mode]?.label ?? mode
 }
 
+/**
+ * Map the default permission mode from local Claude Code settings onto a mode
+ * that this app's five-entry permission menu can actually select.
+ */
+export function resolveDefaultUiPermissionMode(
+  rawMode: SdkPermissionMode | null | undefined,
+  allowBypass: boolean,
+): { mode: UiPermissionMode; fallbackReason?: 'bypass-locked' | 'unsupported-mode' } {
+  if (!rawMode) return { mode: 'default' }
+  if (rawMode === 'dontAsk') return { mode: 'default', fallbackReason: 'unsupported-mode' }
+  if (rawMode === 'bypassPermissions' && !allowBypass) {
+    return { mode: 'default', fallbackReason: 'bypass-locked' }
+  }
+  return { mode: rawMode }
+}
+
 export const TOOL_LABELS: Record<string, string> = {
   Bash: '运行命令',
   BashOutput: '查看命令输出',

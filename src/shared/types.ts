@@ -364,7 +364,8 @@ export interface BootstrapData {
 
 export interface CreateSessionInput {
   cwd: string
-  permissionMode: UiPermissionMode
+  /** Omitted means: use the default permission mode from the local Claude Code settings. */
+  permissionMode?: UiPermissionMode
   model?: string
   /** Reasoning effort level from local Claude Code's supportedEffortLevels. */
   effort?: string
@@ -374,6 +375,15 @@ export interface CreateSessionInput {
 }
 
 export type PermissionDecision = 'allow' | 'allow_always' | 'deny'
+
+export interface DefaultPermissionMode {
+  /** Mode that can actually be used for a new session in this app. */
+  mode: UiPermissionMode
+  /** Default mode resolved from local Claude Code settings (after its project trust filter). */
+  rawMode: SdkPermissionMode | null
+  /** Set when the local default could not be used as-is in this app. */
+  fallbackReason?: 'bypass-locked' | 'unsupported-mode'
+}
 
 export type HostEvent =
   | { type: 'session:upsert'; session: SessionSummary }
@@ -411,6 +421,8 @@ export interface OhMyCcApi {
   getModelCatalog(cwd?: string): Promise<ModelOption[]>
   /** Applied reasoning effort the local Claude Code uses when none is chosen. */
   getDefaultEffort(cwd?: string): Promise<string | null>
+  /** Default permission mode from the local Claude Code settings for this workspace. */
+  getDefaultPermissionMode(cwd?: string): Promise<DefaultPermissionMode>
   listFileReferences(cwd: string, query: string): Promise<FileReferenceCandidate[]>
   listSlashCommands(cwd?: string): Promise<SlashCommandOption[]>
   getGitWorkspaceInfo(cwd: string): Promise<GitWorkspaceInfo>

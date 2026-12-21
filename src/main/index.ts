@@ -7,12 +7,13 @@ import type {
   AppSettings,
   BootstrapData,
   CreateSessionInput,
+  DefaultPermissionMode,
   HostEvent,
   PermissionDecision,
   UiPermissionMode,
 } from '../shared/types'
 import { mergeWorkspacePaths } from '../shared/workspaces'
-import { PERMISSION_MODES } from '../shared/modes'
+import { PERMISSION_MODES, resolveDefaultUiPermissionMode } from '../shared/modes'
 import { resolveClaude, type ResolvedClaude } from './host/claude'
 import { getGitWorkspaceInfo } from './host/git'
 import { SessionManager } from './host/SessionManager'
@@ -348,6 +349,25 @@ function registerRendererErrorLogging(): void {
   })
 }
 
+async function resolveDefaultPermissionMode(cwd?: string): Promise<DefaultPermissionMode> {
+  const rawMode = manager ? await manager.getDefaultPermissionMode(cwd) : null
+  const resolved = resolveDefaultUiPermissionMode(rawMode, settings.allowBypassPermissions)
+  const result: DefaultPermissionMode = {
+    mode: resolved.mode,
+    rawMode,
+    ...(resolved.fallbackReason ? { fallbackReason: resolved.fallbackReason } : {}),
+  }
+  if (rawMode) {
+    logInfo('permission', 'local Claude default permission mode resolved', {
+      cwd,
+      rawMode,
+      effectiveMode: result.mode,
+      fallbackReason: result.fallbackReason ?? null,
+    })
+  }
+  return result
+}
+
 function registerIpc(): void {
   registerRendererErrorLogging()
   handleIpc(IPC.bootstrap, async (): Promise<BootstrapData> => {
@@ -445,8 +465,17 @@ function registerIpc(): void {
   handleIpc(IPC.createSession, async (_event, input: CreateSessionInput) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     if (!input || typeof input !== 'object') throw new Error('无效的会话参数。')
-    assertPermissionMode(input.permissionMode)
-    const detail = await manager.createSession(input, input.attachments ?? [])
+    let permissionMode = input.permissionMode
+    if (permissionMode === undefined) {
+      permissionMode = (await resolveDefaultPermissionMode(input.cwd)).mode
+      logInfo('session', 'using the local Claude default permission mode for a new session', {
+        cwd: input.cwd,
+        permissionMode,
+      })
+    } else {
+      assertPermissionMode(permissionMode)
+    }
+    const detail = await manager.createSession({ ...input, permissionMode }, input.attachments ?? [])
     settings = {
       ...settings,
       lastFolder: input.cwd,
@@ -506,6 +535,11 @@ function registerIpc(): void {
   handleIpc(IPC.getDefaultEffort, async (_event, cwd?: string) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     return manager.getDefaultEffort(cwd)
+  })
+
+  handleIpc(IPC.getDefaultPermissionMode, async (_event, cwd?: string): Promise<DefaultPermissionMode> => {
+    if (!manager) return { mode: 'default', rawMode: null }
+    return resolveDefaultPermissionMode(cwd)
   })
 
   handleIpc(IPC.listFileReferences, async (_event, cwd: string, query: string) => {

@@ -5,6 +5,7 @@ import type {
   BootstrapData,
   ContextUsageInfo,
   CreateSessionInput,
+  DefaultPermissionMode,
   FileReferenceCandidate,
   GitWorkspaceInfo,
   HostEvent,
@@ -63,6 +64,8 @@ const api: OhMyCcApi = {
   getModelCatalog: (cwd?: string) => ipcRenderer.invoke(IPC.getModelCatalog, cwd) as Promise<ModelOption[]>,
   getDefaultEffort: (cwd?: string) =>
     ipcRenderer.invoke(IPC.getDefaultEffort, cwd) as Promise<string | null>,
+  getDefaultPermissionMode: (cwd?: string) =>
+    ipcRenderer.invoke(IPC.getDefaultPermissionMode, cwd) as Promise<DefaultPermissionMode>,
   listFileReferences: (cwd: string, query: string) =>
     ipcRenderer.invoke(IPC.listFileReferences, cwd, query) as Promise<FileReferenceCandidate[]>,
   listSlashCommands: (cwd?: string) => ipcRenderer.invoke(IPC.listSlashCommands, cwd) as Promise<SlashCommandOption[]>,
