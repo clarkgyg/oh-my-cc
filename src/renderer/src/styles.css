@@ -4473,11 +4473,6 @@ button.session-panel-row:focus-visible {
   margin-top: 8px;
 }
 
-.cli-update-actions {
-  justify-content: flex-start;
-  gap: 8px;
-}
-
 .cli-update-log {
   margin: 8px 0 10px;
   padding: 8px 10px;
@@ -4492,6 +4487,158 @@ button.session-panel-row:focus-visible {
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+.about-card {
+  padding: 14px 16px;
+  border: 1px solid #e6e9ee;
+  border-radius: 14px;
+  background: #f9fafb;
+}
+
+.about-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.about-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.about-brand-name {
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.about-version-pill {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.about-desc {
+  margin: 0 !important;
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.about-divider {
+  height: 1px;
+  margin: 12px 0 10px;
+  background: #e6e9ee;
+}
+
+.about-cli-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.about-cli-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.about-cli-title svg {
+  color: var(--accent);
+}
+
+.about-cli-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.about-cli-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.about-cli-version {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.about-meta-sep {
+  color: var(--text-3);
+}
+
+.about-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--text-2);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.about-status-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: #9aa3b2;
+}
+
+.about-status.is-ok .about-status-dot {
+  background: #22c55e;
+}
+
+.about-status.is-update .about-status-dot,
+.about-status.is-warn .about-status-dot {
+  background: #f59e0b;
+}
+
+.about-status.is-error .about-status-dot {
+  background: #ef4444;
+}
+
+.about-status.is-busy .about-status-dot {
+  background: var(--accent);
+  animation: about-status-pulse 1.2s ease-in-out infinite;
+}
+
+.about-card .inline-error {
+  margin-top: 10px;
+}
+
+.about-card .cli-update-log {
+  margin: 10px 0 0;
+}
+
+@keyframes about-status-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
 }
 
 .default-permission-field {
@@ -5688,6 +5835,15 @@ html[data-claude-theme='dark'] .theme-option.is-active {
   background: #303644;
   border-color: #9aa6b8;
   color: var(--text);
+}
+
+html[data-claude-theme='dark'] .about-card {
+  border-color: var(--border);
+  background: rgba(255, 255, 255, 0.035);
+}
+
+html[data-claude-theme='dark'] .about-divider {
+  background: var(--border-soft);
 }
 
 html[data-claude-theme='dark'] :is(

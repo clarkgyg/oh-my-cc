@@ -12,6 +12,7 @@ import {
   Settings as SettingsIcon,
   ShieldCheck,
   Sun,
+  Terminal,
   Trash2,
   X,
 } from 'lucide-react'
@@ -237,6 +238,17 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
     claudeUpdate?.installMethod === 'winget'
       ? '将运行 winget upgrade Anthropic.ClaudeCode'
       : '将运行 claude update'
+  const cliUpdateTone = claudeUpdateBusy
+    ? 'busy'
+    : !claudeUpdate
+      ? 'busy'
+      : !claudeUpdate.ok
+        ? 'error'
+        : !claudeUpdate.currentVersion
+          ? 'warn'
+          : claudeUpdate.updateAvailable
+            ? 'update'
+            : 'ok'
 
   const applyLocalDefaultMode = useCallback(
     (state: ClaudeDefaultPermissionModeSetting) => {
@@ -603,48 +615,58 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
 
                 <section className="settings-section">
                   <h3>关于</h3>
-                  <div className="setting-row setting-row-inline">
-                    <span>版本</span>
-                    <span>{appVersion}</span>
+                  <div className="about-card">
+                    <div className="about-head">
+                      <div className="about-brand-row">
+                        <span className="about-brand-name">oh-my-cc</span>
+                        <span className="about-version-pill">v{appVersion}</span>
+                      </div>
+                      <p className="about-desc">
+                        仅在本机使用。会话记录保存在应用数据目录；Claude Code 自己的会话与配置仍由本机 Claude Code 管理。
+                      </p>
+                    </div>
+                    <div className="about-divider" />
+                    <div className="about-cli-head">
+                      <div className="about-cli-title">
+                        <Terminal size={15} strokeWidth={1.8} aria-hidden="true" />
+                        <span>Claude Code CLI</span>
+                      </div>
+                      <div className="about-cli-actions">
+                        <button
+                          type="button"
+                          className="ghost-button small"
+                          disabled={claudeUpdateBusy !== null}
+                          onClick={() => void manualCheckClaudeUpdate()}
+                        >
+                          {claudeUpdateBusy === 'check' ? '检查中…' : '检查更新'}
+                        </button>
+                        {claudeUpdate?.ok && claudeUpdate.updateAvailable && (
+                          <button
+                            type="button"
+                            className="primary-button small"
+                            title={cliUpdaterTitle}
+                            disabled={claudeUpdateBusy !== null || !runtime.claudePath}
+                            onClick={() => void manualUpdateClaudeCli()}
+                          >
+                            {claudeUpdateBusy === 'update'
+                              ? '更新中…'
+                              : `更新到 ${claudeUpdate.latestVersion ?? ''}`.trim()}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="about-cli-meta">
+                      <span className="about-cli-version">{cliVersionLabel ?? '未找到'}</span>
+                      <span className="about-meta-sep">·</span>
+                      <span>{cliInstallMethodLabel}</span>
+                    </div>
+                    <div className={`about-status is-${cliUpdateTone}`} role="status" aria-atomic="true">
+                      <span className="about-status-dot" aria-hidden="true" />
+                      <span>{cliUpdateStatusText}</span>
+                    </div>
+                    {cliUpdateError && <div className="inline-error">{cliUpdateError}</div>}
+                    {cliUpdateLog && <pre className="cli-update-log">{cliUpdateLog}</pre>}
                   </div>
-                  <div className="setting-row setting-row-inline">
-                    <span>Claude Code CLI</span>
-                    <span>{cliVersionLabel ?? '未找到'}</span>
-                  </div>
-                  <div className="setting-row setting-row-inline">
-                    <span>安装方式</span>
-                    <span>{cliInstallMethodLabel}</span>
-                  </div>
-                  <div className="setting-row setting-row-inline">
-                    <span>更新状态</span>
-                    <span>{cliUpdateStatusText}</span>
-                  </div>
-                  <div className="field-actions cli-update-actions">
-                    <button
-                      type="button"
-                      className="ghost-button small"
-                      disabled={claudeUpdateBusy !== null}
-                      onClick={() => void manualCheckClaudeUpdate()}
-                    >
-                      {claudeUpdateBusy === 'check' ? '检查中…' : '检查更新'}
-                    </button>
-                    {claudeUpdate?.ok && claudeUpdate.updateAvailable && (
-                      <button
-                        type="button"
-                        className="primary-button small"
-                        title={cliUpdaterTitle}
-                        disabled={claudeUpdateBusy !== null || !runtime.claudePath}
-                        onClick={() => void manualUpdateClaudeCli()}
-                      >
-                        {claudeUpdateBusy === 'update' ? '更新中…' : '更新'}
-                      </button>
-                    )}
-                  </div>
-                  {cliUpdateError && <div className="inline-error">{cliUpdateError}</div>}
-                  {cliUpdateLog && <pre className="cli-update-log">{cliUpdateLog}</pre>}
-                  <p className="muted">
-                    oh-my-cc 仅在本机使用。会话记录保存在应用数据目录；Claude Code 自己的会话与配置仍由本机 Claude Code 管理。
-                  </p>
                 </section>
               </div>
             ) : (
