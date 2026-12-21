@@ -27,6 +27,7 @@ import {
   writeClaudeUserTheme,
 } from './host/claudeSettings'
 import { getGitWorkspaceInfo, resolveWorktreeDefaultBase } from './host/git'
+import { claudeUpdateCommand, detectClaudeInstallMethod } from './host/claudeInstall'
 import { SessionManager } from './host/SessionManager'
 import { SshService } from './host/sshService'
 import { AppStore } from './host/store'
@@ -323,6 +324,7 @@ async function checkClaudeCliUpdates(): Promise<ClaudeCliUpdateStatus> {
   const cliVersion = claudeInfo.version
   const cliPath = claudeInfo.path
   const currentVersion = parseClaudeVersion(cliVersion)
+  const installMethod = cliPath ? detectClaudeInstallMethod(cliPath) : 'unknown'
   const base: ClaudeCliUpdateStatus = {
     ok: false,
     checkedAt: Date.now(),
@@ -331,6 +333,7 @@ async function checkClaudeCliUpdates(): Promise<ClaudeCliUpdateStatus> {
     latestVersion: null,
     updateAvailable: false,
     cliPath,
+    installMethod,
   }
   if (!cliPath) return { ...base, error: '没有找到本地 Claude Code CLI。' }
   const latest = await fetchLatestClaudeCliVersion()
@@ -350,18 +353,20 @@ async function checkClaudeCliUpdates(): Promise<ClaudeCliUpdateStatus> {
     currentVersion,
     latestVersion: latest.version,
     updateAvailable,
+    installMethod,
   })
   return status
 }
 
 function runClaudeCliUpdate(
-  exePath: string,
+  command: string,
+  args: string[],
 ): Promise<{ exitCode: number | null; output: string; error?: string }> {
   return new Promise((resolve) => {
     try {
       execFile(
-        exePath,
-        ['update'],
+        command,
+        args,
         {
           encoding: 'utf8',
           windowsHide: true,
@@ -406,9 +411,17 @@ async function updateClaudeCli(): Promise<ClaudeCliUpdateResult> {
       status: await checkClaudeCliUpdates(),
     }
   }
-  logInfo('claude', 'running local Claude Code CLI update')
+  const installMethod = detectClaudeInstallMethod(exePath)
+  const plan = claudeUpdateCommand(exePath, installMethod)
+  logInfo('claude', 'running local Claude Code CLI update', {
+    installMethod,
+    command: plan.label,
+  })
   const startedAt = Date.now()
-  const run = await runClaudeCliUpdate(exePath)
+  const run = await runClaudeCliUpdate(plan.command, plan.args)
+  if (installMethod === 'winget' && run.error && /ENOENT/i.test(run.error)) {
+    run.error = '未找到 winget，无法自动更新 WinGet 安装的 Claude Code；请在终端运行 winget upgrade Anthropic.ClaudeCode。'
+  }
   // Package managers can replace the executable, so resolve path/version again.
   await refreshClaude()
   const status = await checkClaudeCliUpdates()
@@ -418,6 +431,8 @@ async function updateClaudeCli(): Promise<ClaudeCliUpdateResult> {
     exitCode: run.exitCode,
     durationMs: Date.now() - startedAt,
     currentVersion: status.currentVersion,
+    installMethod,
+    command: plan.label,
   })
   if (!ok) {
     logWarn('claude', 'Claude Code CLI update did not complete successfully', {

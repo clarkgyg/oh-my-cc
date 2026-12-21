@@ -221,6 +221,22 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
     }
     return `已是最新版本 ${claudeUpdate.latestVersion ?? claudeUpdate.currentVersion}`
   })()
+  const cliVersionLabel = runtime.claudeVersion
+    ? runtime.claudeVersion.replace(/\s*\(Claude Code\)\s*$/i, '')
+    : null
+  const cliInstallMethodLabel = !claudeUpdate
+    ? '尚未检测'
+    : claudeUpdate.installMethod === 'winget'
+      ? 'WinGet'
+      : claudeUpdate.installMethod === 'npm'
+        ? 'npm 全局安装'
+        : claudeUpdate.installMethod === 'native'
+          ? '官方原生安装'
+          : '自动（CLI 自带更新）'
+  const cliUpdaterTitle =
+    claudeUpdate?.installMethod === 'winget'
+      ? '将运行 winget upgrade Anthropic.ClaudeCode'
+      : '将运行 claude update'
 
   const applyLocalDefaultMode = useCallback(
     (state: ClaudeDefaultPermissionModeSetting) => {
@@ -381,7 +397,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                   {runtime.claudeVersion && (
                     <div className="setting-row setting-row-inline">
                       <span>版本</span>
-                      <span>{runtime.claudeVersion}</span>
+                      <span>{cliVersionLabel}</span>
                     </div>
                   )}
                   {claudeConfig?.outputStyle && (
@@ -593,7 +609,11 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                   </div>
                   <div className="setting-row setting-row-inline">
                     <span>Claude Code CLI</span>
-                    <span>{runtime.claudeVersion ?? '未找到'}</span>
+                    <span>{cliVersionLabel ?? '未找到'}</span>
+                  </div>
+                  <div className="setting-row setting-row-inline">
+                    <span>安装方式</span>
+                    <span>{cliInstallMethodLabel}</span>
                   </div>
                   <div className="setting-row setting-row-inline">
                     <span>更新状态</span>
@@ -608,14 +628,17 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                     >
                       {claudeUpdateBusy === 'check' ? '检查中…' : '检查更新'}
                     </button>
-                    <button
-                      type="button"
-                      className="primary-button small"
-                      disabled={claudeUpdateBusy !== null || !runtime.claudePath}
-                      onClick={() => void manualUpdateClaudeCli()}
-                    >
-                      {claudeUpdateBusy === 'update' ? '更新中…' : '更新'}
-                    </button>
+                    {claudeUpdate?.ok && claudeUpdate.updateAvailable && (
+                      <button
+                        type="button"
+                        className="primary-button small"
+                        title={cliUpdaterTitle}
+                        disabled={claudeUpdateBusy !== null || !runtime.claudePath}
+                        onClick={() => void manualUpdateClaudeCli()}
+                      >
+                        {claudeUpdateBusy === 'update' ? '更新中…' : '更新'}
+                      </button>
+                    )}
                   </div>
                   {cliUpdateError && <div className="inline-error">{cliUpdateError}</div>}
                   {cliUpdateLog && <pre className="cli-update-log">{cliUpdateLog}</pre>}

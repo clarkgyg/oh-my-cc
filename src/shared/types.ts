@@ -393,6 +393,8 @@ export interface ClaudeDefaultPermissionModeSetting {
   error?: string
 }
 
+export type ClaudeInstallMethod = 'native' | 'npm' | 'winget' | 'unknown'
+
 export interface ClaudeCliUpdateStatus {
   ok: boolean
   checkedAt: number
@@ -403,6 +405,7 @@ export interface ClaudeCliUpdateStatus {
   latestVersion: string | null
   updateAvailable: boolean
   cliPath: string | null
+  installMethod: ClaudeInstallMethod
   error?: string
 }
 

@@ -279,6 +279,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
         latestVersion: null,
         updateAvailable: false,
         cliPath: runtime.claudePath,
+        installMethod: 'unknown',
         error: normalizeError(error),
       }
       set({ claudeUpdate: status })
