@@ -631,7 +631,10 @@ app.whenReady().then(async () => {
   await refreshClaude()
   let safeStorageAvailable = false
   try {
-    safeStorageAvailable = safeStorage.isEncryptionAvailable()
+    safeStorageAvailable =
+      typeof safeStorage.isAsyncEncryptionAvailable === 'function'
+        ? await safeStorage.isAsyncEncryptionAvailable()
+        : safeStorage.isEncryptionAvailable()
   } catch {
     safeStorageAvailable = false
   }
@@ -647,12 +650,12 @@ app.whenReady().then(async () => {
     },
     {
       encrypt: (value) => {
-        try {
-          if (safeStorage.isEncryptionAvailable()) {
+        if (safeStorageAvailable) {
+          try {
             return `enc:${safeStorage.encryptString(value).toString('base64')}`
+          } catch (error) {
+            logWarn('security', 'safeStorage encryption failed; SSH credential falls back to base64', error)
           }
-        } catch {
-          // Fall back to base64 where the OS keyring is unavailable.
         }
         return `b64:${Buffer.from(value, 'utf8').toString('base64')}`
       },
