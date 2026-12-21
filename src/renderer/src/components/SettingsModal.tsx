@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import {
   Archive,
   ArchiveRestore,
+  Check,
   ChevronDown,
   FileText,
   RotateCcw,
@@ -12,7 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import type { ClaudeDefaultPermissionModeSetting, SdkPermissionMode, SessionSummary } from '@shared/types'
-import { isSdkPermissionMode, modeLabel, SDK_PERMISSION_MODES } from '@shared/modes'
+import { modeLabel, PERMISSION_MODES } from '@shared/modes'
 import { useAppStore } from '../store'
 import { basename, normalizeError, relativeTime } from '../lib/format'
 import { requestExpandWorkspace } from '../lib/workspaceEvents'
@@ -20,6 +21,23 @@ import { DeleteSessionDialog } from './DeleteSessionDialog'
 import { ModeIcon } from './ModeMenu'
 
 type SettingsSection = 'general' | 'archive'
+
+const SETTINGS_PERMISSION_MODES: Array<{
+  id: SdkPermissionMode
+  label: string
+  description: string
+}> = [
+  ...PERMISSION_MODES.map((mode) => ({
+    id: mode.id as SdkPermissionMode,
+    label: mode.label,
+    description: mode.description,
+  })),
+  {
+    id: 'dontAsk',
+    label: modeLabel('dontAsk'),
+    description: '仅执行已预批准的操作，其余操作直接拒绝，不再询问',
+  },
+]
 
 export function SettingsModal({ onClose }: { onClose: () => void }) {
   const settings = useAppStore((state) => state.settings)
@@ -46,6 +64,8 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const [savingDefaultMode, setSavingDefaultMode] = useState(false)
   const savedDefaultModeRef = useRef<SdkPermissionMode>('default')
   const selectedDefaultModeRef = useRef<SdkPermissionMode>('default')
+  const [modeMenuOpen, setModeMenuOpen] = useState(false)
+  const modeMenuRef = useRef<HTMLDivElement>(null)
   const [restoringId, setRestoringId] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<SessionSummary | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -64,11 +84,29 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !deleteTarget) onClose()
+      if (event.key === 'Escape' && !deleteTarget && !modeMenuOpen) onClose()
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [onClose, deleteTarget])
+  }, [onClose, deleteTarget, modeMenuOpen])
+
+  useEffect(() => {
+    if (!modeMenuOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (modeMenuRef.current && !modeMenuRef.current.contains(event.target as Node)) {
+        setModeMenuOpen(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setModeMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [modeMenuOpen])
 
   const savePath = async () => {
     setSavingPath(true)
@@ -125,6 +163,12 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const defaultModeDirty = claudeDefaultMode !== savedClaudeDefaultMode
   const defaultModeNeedsBypass =
     claudeDefaultMode === 'bypassPermissions' && !settings.allowBypassPermissions
+
+  const selectDefaultMode = (next: SdkPermissionMode) => {
+    selectedDefaultModeRef.current = next
+    setClaudeDefaultMode(next)
+    setModeMenuOpen(false)
+  }
 
   const saveDefaultPermissionMode = async () => {
     if (savingDefaultMode || !defaultModeDirty || defaultModeNeedsBypass) return
@@ -274,41 +318,78 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                   </label>
                   <div className="default-permission-field">
                     <div className="default-permission-row">
-                      <label className="default-permission-label" htmlFor="default-permission-mode">
+                      <span id="default-permission-label" className="default-permission-label">
                         默认会话权限
-                      </label>
-                      <div className="settings-select-wrap">
-                        <span className="settings-select-icon" aria-hidden="true">
-                          {claudeDefaultMode === 'dontAsk' ? (
-                            <ShieldCheck size={15} strokeWidth={1.8} />
-                          ) : (
-                            <ModeIcon mode={claudeDefaultMode} size={15} />
-                          )}
-                        </span>
-                        <select
-                          id="default-permission-mode"
-                          className="settings-select"
-                          value={claudeDefaultMode}
-                          disabled={savingDefaultMode}
-                          onChange={(event) => {
-                            const next = event.target.value
-                            if (!isSdkPermissionMode(next)) return
-                            selectedDefaultModeRef.current = next
-                            setClaudeDefaultMode(next)
-                          }}
-                        >
-                          {SDK_PERMISSION_MODES.map((item) => (
-                            <option key={item} value={item}>
-                              {modeLabel(item)}
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDown
-                          size={15}
-                          strokeWidth={2}
-                          className="settings-select-chevron"
-                          aria-hidden="true"
-                        />
+                      </span>
+                      <div className="mode-menu settings-mode-menu" ref={modeMenuRef}>
+                        <div className="settings-select-wrap">
+                          <span className="settings-select-icon" aria-hidden="true">
+                            {claudeDefaultMode === 'dontAsk' ? (
+                              <ShieldCheck size={15} strokeWidth={1.8} />
+                            ) : (
+                              <ModeIcon mode={claudeDefaultMode} size={15} />
+                            )}
+                          </span>
+                          <button
+                            type="button"
+                            id="default-permission-mode"
+                            className="settings-select settings-select-trigger"
+                            aria-haspopup="listbox"
+                            aria-expanded={modeMenuOpen}
+                            aria-controls="default-permission-mode-menu"
+                            aria-labelledby="default-permission-label default-permission-mode"
+                            disabled={savingDefaultMode}
+                            onClick={() => setModeMenuOpen((open) => !open)}
+                          >
+                            <span className="settings-select-value">{modeLabel(claudeDefaultMode)}</span>
+                          </button>
+                          <ChevronDown
+                            size={15}
+                            strokeWidth={2}
+                            className="settings-select-chevron"
+                            aria-hidden="true"
+                          />
+                        </div>
+                        {modeMenuOpen && (
+                          <div
+                            id="default-permission-mode-menu"
+                            className="mode-popover settings-mode-popover"
+                            role="listbox"
+                            aria-labelledby="default-permission-label"
+                          >
+                            {SETTINGS_PERMISSION_MODES.map((item) => {
+                              const active = item.id === claudeDefaultMode
+                              const bypassLocked =
+                                item.id === 'bypassPermissions' && !settings.allowBypassPermissions
+                              return (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={active}
+                                  className={`mode-option ${active ? 'is-active' : ''}`}
+                                  onClick={() => selectDefaultMode(item.id)}
+                                >
+                                  <span className="mode-option-icon">
+                                    {item.id === 'dontAsk' ? (
+                                      <ShieldCheck size={20} strokeWidth={1.8} />
+                                    ) : (
+                                      <ModeIcon mode={item.id} size={20} />
+                                    )}
+                                  </span>
+                                  <span className="mode-option-text">
+                                    <span className="mode-option-label">
+                                      {item.label}
+                                      {bypassLocked && <span className="mode-lock">需先启用</span>}
+                                    </span>
+                                    <span className="mode-option-desc">{item.description}</span>
+                                  </span>
+                                  {active && <Check size={16} className="mode-check" />}
+                                </button>
+                              )
+                            })}
+                          </div>
+                        )}
                       </div>
                     </div>
                     <p className="muted">
