@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Sparkles } from 'lucide-react'
-import type { CreateSessionWorktreeInput, ModelOption, UiPermissionMode } from '@shared/types'
+import type { CreateSessionWorktreeInput, ModelOption, SdkPermissionMode } from '@shared/types'
 import { mergeWorkspacePaths } from '@shared/workspaces'
 import { useAppStore } from '../store'
 import { basename, normalizeError } from '../lib/format'
@@ -19,9 +19,10 @@ export function NewSession() {
   const createSession = useAppStore((state) => state.createSession)
   const updateSettings = useAppStore((state) => state.updateSettings)
   const toast = useAppStore((state) => state.toast)
+  const defaultPermissionRevision = useAppStore((state) => state.defaultPermissionRevision)
 
   const [cwd, setCwd] = useState(settings.lastFolder ?? settings.workspaces[0] ?? '')
-  const [mode, setMode] = useState<UiPermissionMode>('default')
+  const [mode, setMode] = useState<SdkPermissionMode>('default')
   // Once the user picks a mode explicitly, later default-mode fetches must not overwrite it.
   const modeTouchedRef = useRef(false)
   const [model, setModel] = useState<string | undefined>(undefined)
@@ -73,26 +74,6 @@ export function NewSession() {
         // The default effort is only a slider starting position.
       })
     window.ohMyCc
-      .getDefaultPermissionMode(cwd)
-      .then((result) => {
-        if (!alive || modeTouchedRef.current) return
-        setMode(result.mode)
-        if (result.fallbackReason === 'bypass-locked') {
-          toast(
-            '本机 Claude Code 配置的默认权限是“绕过权限”，但应用设置尚未开启该模式；当前先使用“手动批准”。可在权限菜单中确认启用。',
-            'info',
-          )
-        } else if (result.fallbackReason === 'unsupported-mode') {
-          toast(
-            `本机 Claude Code 配置的默认权限“${result.rawMode ?? ''}”暂不支持，当前使用“手动批准”。`,
-            'info',
-          )
-        }
-      })
-      .catch(() => {
-        // Keep the manual-approval fallback when the local default cannot be read.
-      })
-    window.ohMyCc
       .getModelCatalog(cwd)
       .then((list) => {
         if (alive) setModels(list)
@@ -110,6 +91,32 @@ export function NewSession() {
       alive = false
     }
   }, [cwd, toast])
+
+  // Default permission follows the local Claude Code settings for this workspace.
+  // A revision bump means the settings file changed, so refresh without
+  // clobbering a mode the user just picked manually in the composer.
+  useEffect(() => {
+    let alive = true
+    if (!cwd) return () => { alive = false }
+    window.ohMyCc
+      .getDefaultPermissionMode(cwd)
+      .then((result) => {
+        if (!alive || modeTouchedRef.current) return
+        setMode(result.mode)
+        if (result.fallbackReason === 'bypass-locked') {
+          toast(
+            '本机 Claude Code 配置的默认权限是“绕过权限”，但应用设置尚未开启该模式；当前先使用“手动批准”。可在权限菜单中确认启用。',
+            'info',
+          )
+        }
+      })
+      .catch(() => {
+        // Keep the manual-approval fallback when the local default cannot be read.
+      })
+    return () => {
+      alive = false
+    }
+  }, [cwd, defaultPermissionRevision, toast])
 
   const pickFolder = async () => {
     try {
@@ -194,7 +201,7 @@ export function NewSession() {
           placeholder="描述你想完成的任务…"
           onCycleMode={() => {
             modeTouchedRef.current = true
-            setMode(nextEnabledMode(mode, settings.allowBypassPermissions))
+            setMode(nextEnabledMode(mode === 'dontAsk' ? 'default' : mode, settings.allowBypassPermissions))
           }}
           attachments={attachments}
           onAddAttachments={addFiles}

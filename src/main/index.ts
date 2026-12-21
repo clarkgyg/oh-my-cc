@@ -6,15 +6,22 @@ import type { AttachmentPayload } from '../shared/attachments'
 import type {
   AppSettings,
   BootstrapData,
+  ClaudeDefaultPermissionModeSetting,
   CreateSessionInput,
   DefaultPermissionMode,
   HostEvent,
   PermissionDecision,
+  SdkPermissionMode,
   UiPermissionMode,
 } from '../shared/types'
 import { mergeWorkspacePaths } from '../shared/workspaces'
-import { PERMISSION_MODES, resolveDefaultUiPermissionMode } from '../shared/modes'
+import { isSdkPermissionMode, PERMISSION_MODES, resolveDefaultUiPermissionMode } from '../shared/modes'
 import { resolveClaude, type ResolvedClaude } from './host/claude'
+import {
+  claudeUserSettingsPath,
+  readClaudeUserDefaultPermissionMode,
+  writeClaudeUserDefaultPermissionMode,
+} from './host/claudeSettings'
 import { getGitWorkspaceInfo } from './host/git'
 import { SessionManager } from './host/SessionManager'
 import { SshService } from './host/sshService'
@@ -26,6 +33,8 @@ let manager: SessionManager | null = null
 let sshService: SshService | null = null
 let settings: AppSettings
 let claudeInfo: ResolvedClaude
+let claudeSettingsWatcher: fs.FSWatcher | null = null
+let claudeSettingsWatchTimer: NodeJS.Timeout | null = null
 
 const UI_PERMISSION_MODES = new Set<string>(PERMISSION_MODES.map((mode) => mode.id))
 
@@ -213,6 +222,47 @@ function sendEvent(event: HostEvent): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(IPC.hostEvent, event)
   }
+}
+
+/** Watch the local Claude Code user settings so external edits sync into the UI. */
+function startClaudeSettingsWatcher(): void {
+  const file = claudeUserSettingsPath()
+  const directory = path.dirname(file)
+  const settingsName = path.basename(file).toLowerCase()
+  try {
+    fs.mkdirSync(directory, { recursive: true })
+    claudeSettingsWatcher = fs.watch(directory, { persistent: false }, (_eventType, filename) => {
+      if (filename && path.basename(filename.toString()).toLowerCase() !== settingsName) return
+      if (claudeSettingsWatchTimer) clearTimeout(claudeSettingsWatchTimer)
+      claudeSettingsWatchTimer = setTimeout(() => {
+        claudeSettingsWatchTimer = null
+        manager?.invalidateDefaultPermissionModeCache()
+        const state = readClaudeUserDefaultPermissionMode()
+        logInfo('permission', 'local Claude settings changed on disk; notifying renderer', {
+          mode: state.mode,
+          configured: state.configured,
+          ...(state.error ? { error: state.error } : {}),
+        })
+        sendEvent({ type: 'claude:settings-changed' })
+      }, 250)
+    })
+    claudeSettingsWatcher.on('error', (error) => {
+      logWarn('permission', 'local Claude settings watcher error', error)
+    })
+  } catch (error) {
+    logWarn('permission', 'failed to watch local Claude user settings', error, {
+      file: path.basename(file),
+    })
+  }
+}
+
+function stopClaudeSettingsWatcher(): void {
+  if (claudeSettingsWatchTimer) {
+    clearTimeout(claudeSettingsWatchTimer)
+    claudeSettingsWatchTimer = null
+  }
+  claudeSettingsWatcher?.close()
+  claudeSettingsWatcher = null
 }
 
 async function refreshClaude(): Promise<void> {
@@ -542,6 +592,23 @@ function registerIpc(): void {
     return resolveDefaultPermissionMode(cwd)
   })
 
+  handleIpc(IPC.getClaudeDefaultPermissionMode, async (): Promise<ClaudeDefaultPermissionModeSetting> => {
+    return readClaudeUserDefaultPermissionMode()
+  })
+
+  handleIpc(
+    IPC.setClaudeDefaultPermissionMode,
+    async (_event, mode: unknown): Promise<ClaudeDefaultPermissionModeSetting> => {
+      if (!isSdkPermissionMode(mode)) throw new Error('不支持的权限模式。')
+      if (mode === 'bypassPermissions' && !settings.allowBypassPermissions) {
+        throw new Error('请先开启“允许选择绕过权限”模式，再保存这个默认权限。')
+      }
+      const next = writeClaudeUserDefaultPermissionMode(mode as SdkPermissionMode)
+      manager?.invalidateDefaultPermissionModeCache()
+      return next
+    },
+  )
+
   handleIpc(IPC.listFileReferences, async (_event, cwd: string, query: string) => {
     if (!manager) throw new Error('Host 尚未初始化。')
     return manager.listFileReferences(cwd, query)
@@ -757,6 +824,7 @@ app.whenReady().then(async () => {
 
   registerIpc()
   Menu.setApplicationMenu(null)
+  startClaudeSettingsWatcher()
   createWindow()
 })
 
@@ -767,6 +835,7 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   logInfo('startup', 'application quitting')
+  stopClaudeSettingsWatcher()
   manager?.disposeAll()
   sshService?.dispose()
 })

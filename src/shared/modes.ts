@@ -43,6 +43,20 @@ export const MODE_BY_ID = Object.fromEntries(
   PERMISSION_MODES.map((mode) => [mode.id, mode]),
 ) as Record<UiPermissionMode, PermissionModeDef>
 
+/** Every mode Claude Code accepts for `permissions.defaultMode`. */
+export const SDK_PERMISSION_MODES: SdkPermissionMode[] = [
+  'default',
+  'acceptEdits',
+  'plan',
+  'auto',
+  'bypassPermissions',
+  'dontAsk',
+]
+
+export function isSdkPermissionMode(value: unknown): value is SdkPermissionMode {
+  return typeof value === 'string' && (SDK_PERMISSION_MODES as string[]).includes(value)
+}
+
 export function modeLabel(mode: SdkPermissionMode | undefined): string {
   if (!mode) return '手动批准'
   if (mode === 'dontAsk') return '仅预批准'
@@ -56,9 +70,8 @@ export function modeLabel(mode: SdkPermissionMode | undefined): string {
 export function resolveDefaultUiPermissionMode(
   rawMode: SdkPermissionMode | null | undefined,
   allowBypass: boolean,
-): { mode: UiPermissionMode; fallbackReason?: 'bypass-locked' | 'unsupported-mode' } {
+): { mode: SdkPermissionMode; fallbackReason?: 'bypass-locked' } {
   if (!rawMode) return { mode: 'default' }
-  if (rawMode === 'dontAsk') return { mode: 'default', fallbackReason: 'unsupported-mode' }
   if (rawMode === 'bypassPermissions' && !allowBypass) {
     return { mode: 'default', fallbackReason: 'bypass-locked' }
   }

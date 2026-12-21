@@ -20,6 +20,8 @@ export const IPC = {
   getModelCatalog: 'models:list',
   getDefaultEffort: 'models:defaultEffort',
   getDefaultPermissionMode: 'permissions:defaultMode',
+  getClaudeDefaultPermissionMode: 'claude:getDefaultPermissionMode',
+  setClaudeDefaultPermissionMode: 'claude:setDefaultPermissionMode',
   listFileReferences: 'files:references',
   listSlashCommands: 'commands:list',
   getGitWorkspaceInfo: 'git:workspaceInfo',

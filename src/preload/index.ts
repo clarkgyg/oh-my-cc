@@ -3,6 +3,7 @@ import { IPC } from '../shared/ipc'
 import type {
   AppSettings,
   BootstrapData,
+  ClaudeDefaultPermissionModeSetting,
   ContextUsageInfo,
   CreateSessionInput,
   DefaultPermissionMode,
@@ -66,6 +67,10 @@ const api: OhMyCcApi = {
     ipcRenderer.invoke(IPC.getDefaultEffort, cwd) as Promise<string | null>,
   getDefaultPermissionMode: (cwd?: string) =>
     ipcRenderer.invoke(IPC.getDefaultPermissionMode, cwd) as Promise<DefaultPermissionMode>,
+  getClaudeDefaultPermissionMode: () =>
+    ipcRenderer.invoke(IPC.getClaudeDefaultPermissionMode) as Promise<ClaudeDefaultPermissionModeSetting>,
+  setClaudeDefaultPermissionMode: (mode: SdkPermissionMode) =>
+    ipcRenderer.invoke(IPC.setClaudeDefaultPermissionMode, mode) as Promise<ClaudeDefaultPermissionModeSetting>,
   listFileReferences: (cwd: string, query: string) =>
     ipcRenderer.invoke(IPC.listFileReferences, cwd, query) as Promise<FileReferenceCandidate[]>,
   listSlashCommands: (cwd?: string) => ipcRenderer.invoke(IPC.listSlashCommands, cwd) as Promise<SlashCommandOption[]>,

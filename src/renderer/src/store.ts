@@ -33,6 +33,8 @@ interface AppState {
   details: Record<string, SessionDetail>
   loadingSession: boolean
   toasts: ToastItem[]
+  /** Bumped whenever the local Claude Code default permission mode changes on disk. */
+  defaultPermissionRevision: number
   /** Sessions whose latest finished run has not been read yet. */
   unreadSessions: Record<string, boolean>
 
@@ -52,6 +54,7 @@ interface AppState {
   deleteSession: (id: string) => Promise<boolean>
   markSessionRead: (id: string) => void
   refreshSessions: () => Promise<void>
+  bumpDefaultPermissionRevision: () => void
   toast: (message: string, tone?: ToastItem['tone']) => void
   dismissToast: (id: string) => void
   handleHostEvent: (event: HostEvent) => void
@@ -173,6 +176,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   details: {},
   loadingSession: false,
   toasts: [],
+  defaultPermissionRevision: 0,
   unreadSessions: loadUnreadSessions(),
 
   async init() {
@@ -211,6 +215,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
     } catch (error) {
       get().toast(normalizeError(error), 'error')
     }
+  },
+
+  bumpDefaultPermissionRevision() {
+    set((state) => ({ defaultPermissionRevision: state.defaultPermissionRevision + 1 }))
   },
 
   async selectSession(id) {
@@ -455,6 +463,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
 
   handleHostEvent(event) {
+    if (event.type === 'claude:settings-changed') {
+      set((state) => ({ defaultPermissionRevision: state.defaultPermissionRevision + 1 }))
+      return
+    }
     if (event.type === 'session:upsert') {
       set((state) => {
         const previous = state.sessions.find((session) => session.id === event.session.id)

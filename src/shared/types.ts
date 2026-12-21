@@ -365,7 +365,7 @@ export interface BootstrapData {
 export interface CreateSessionInput {
   cwd: string
   /** Omitted means: use the default permission mode from the local Claude Code settings. */
-  permissionMode?: UiPermissionMode
+  permissionMode?: SdkPermissionMode
   model?: string
   /** Reasoning effort level from local Claude Code's supportedEffortLevels. */
   effort?: string
@@ -378,11 +378,21 @@ export type PermissionDecision = 'allow' | 'allow_always' | 'deny'
 
 export interface DefaultPermissionMode {
   /** Mode that can actually be used for a new session in this app. */
-  mode: UiPermissionMode
+  mode: SdkPermissionMode
   /** Default mode resolved from local Claude Code settings (after its project trust filter). */
   rawMode: SdkPermissionMode | null
   /** Set when the local default could not be used as-is in this app. */
-  fallbackReason?: 'bypass-locked' | 'unsupported-mode'
+  fallbackReason?: 'bypass-locked'
+}
+
+/** `permissions.defaultMode` from the local Claude Code user settings file. */
+export interface ClaudeDefaultPermissionModeSetting {
+  /** Explicit default mode, or `default` when the file does not configure one. */
+  mode: SdkPermissionMode
+  /** False when `permissions.defaultMode` is absent from the file. */
+  configured: boolean
+  /** Human-readable problem when the file could not be read or parsed. */
+  error?: string
 }
 
 export type HostEvent =
@@ -394,6 +404,7 @@ export type HostEvent =
   | { type: 'session:streaming'; sessionId: string; streaming: StreamingDraft | null }
   | { type: 'session:permissions'; sessionId: string; pending: PendingPermission[] }
   | { type: 'settings'; settings: AppSettings }
+  | { type: 'claude:settings-changed' }
   | { type: 'host:error'; message: string }
 
 export interface OhMyCcApi {
@@ -423,6 +434,10 @@ export interface OhMyCcApi {
   getDefaultEffort(cwd?: string): Promise<string | null>
   /** Default permission mode from the local Claude Code settings for this workspace. */
   getDefaultPermissionMode(cwd?: string): Promise<DefaultPermissionMode>
+  /** `permissions.defaultMode` stored in the local Claude Code user settings. */
+  getClaudeDefaultPermissionMode(): Promise<ClaudeDefaultPermissionModeSetting>
+  /** Update `permissions.defaultMode` in the local Claude Code user settings. */
+  setClaudeDefaultPermissionMode(mode: SdkPermissionMode): Promise<ClaudeDefaultPermissionModeSetting>
   listFileReferences(cwd: string, query: string): Promise<FileReferenceCandidate[]>
   listSlashCommands(cwd?: string): Promise<SlashCommandOption[]>
   getGitWorkspaceInfo(cwd: string): Promise<GitWorkspaceInfo>

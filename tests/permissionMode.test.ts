@@ -20,9 +20,9 @@ test('local bypassPermissions default follows the app bypass switch', () => {
   })
 })
 
-test('dontAsk has no UI entry and falls back to manual approval', () => {
+test('dontAsk is passed through as a local Claude default', () => {
   assert.deepEqual(resolveDefaultUiPermissionMode('dontAsk', true), {
-    mode: 'default',
-    fallbackReason: 'unsupported-mode',
+    mode: 'dontAsk',
   })
+  assert.deepEqual(resolveDefaultUiPermissionMode('dontAsk', false), { mode: 'dontAsk' })
 })

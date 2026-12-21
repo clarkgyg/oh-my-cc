@@ -904,7 +904,7 @@ export class SessionManager {
     if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error('所选工作目录不存在，请重新选择。')
     if (!text) throw new Error('请输入内容。')
     if (!this.deps.getClaudeExe()) throw new Error('没有找到原生 Claude Code 可执行文件（claude.exe）。请先在设置里指定路径。')
-    const permissionMode: UiPermissionMode = input.permissionMode ?? 'default'
+    const permissionMode: SdkPermissionMode = input.permissionMode ?? 'default'
     logInfo('session', 'creating session', {
       cwd,
       worktree: Boolean(input.worktree),
@@ -930,7 +930,7 @@ export class SessionManager {
       requestedModel,
       requestedModelAt: requestedModel ? now : undefined,
       requestedEffort,
-      permissionMode: permissionMode as SdkPermissionMode,
+      permissionMode,
       permissionModeAt: now,
       title: makeTitle(text),
       started: false,
@@ -1368,6 +1368,11 @@ export class SessionManager {
       })
     this.defaultPermissionModePending.set(key, promise)
     return promise
+  }
+
+  /** Drop cached defaults after the local Claude settings file changes. */
+  invalidateDefaultPermissionModeCache(): void {
+    this.defaultPermissionModeCache.clear()
   }
 
   private async loadDefaultPermissionMode(cwd: string): Promise<SdkPermissionMode | null> {

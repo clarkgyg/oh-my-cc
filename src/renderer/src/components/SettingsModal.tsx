@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Archive,
@@ -9,9 +9,10 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import type { SessionSummary } from '@shared/types'
+import type { ClaudeDefaultPermissionModeSetting, SdkPermissionMode, SessionSummary } from '@shared/types'
+import { isSdkPermissionMode, modeLabel, SDK_PERMISSION_MODES } from '@shared/modes'
 import { useAppStore } from '../store'
-import { basename, relativeTime } from '../lib/format'
+import { basename, normalizeError, relativeTime } from '../lib/format'
 import { requestExpandWorkspace } from '../lib/workspaceEvents'
 import { DeleteSessionDialog } from './DeleteSessionDialog'
 
@@ -26,11 +27,22 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const archiveSession = useAppStore((state) => state.archiveSession)
   const deleteSession = useAppStore((state) => state.deleteSession)
   const toast = useAppStore((state) => state.toast)
+  const defaultPermissionRevision = useAppStore((state) => state.defaultPermissionRevision)
+  const bumpDefaultPermissionRevision = useAppStore((state) => state.bumpDefaultPermissionRevision)
 
   const [section, setSection] = useState<SettingsSection>('general')
   const [pathInput, setPathInput] = useState(settings.claudeExecutablePath ?? '')
   const [savingPath, setSavingPath] = useState(false)
   const [savingToggle, setSavingToggle] = useState(false)
+  const [claudeDefaultMode, setClaudeDefaultMode] = useState<SdkPermissionMode>('default')
+  const [savedClaudeDefaultMode, setSavedClaudeDefaultMode] = useState<SdkPermissionMode>('default')
+  const [claudeDefaultMeta, setClaudeDefaultMeta] = useState<{
+    configured: boolean
+    error?: string
+  } | null>(null)
+  const [savingDefaultMode, setSavingDefaultMode] = useState(false)
+  const savedDefaultModeRef = useRef<SdkPermissionMode>('default')
+  const selectedDefaultModeRef = useRef<SdkPermissionMode>('default')
   const [restoringId, setRestoringId] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<SessionSummary | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -65,6 +77,69 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
     setSavingToggle(true)
     await updateSettings({ allowBypassPermissions: checked })
     setSavingToggle(false)
+  }
+
+  const applyLocalDefaultMode = useCallback(
+    (state: ClaudeDefaultPermissionModeSetting) => {
+      const previousSaved = savedDefaultModeRef.current
+      const wasDirty = selectedDefaultModeRef.current !== previousSaved
+      savedDefaultModeRef.current = state.mode
+      setSavedClaudeDefaultMode(state.mode)
+      setClaudeDefaultMeta({ configured: state.configured, ...(state.error ? { error: state.error } : {}) })
+      if (!wasDirty) {
+        selectedDefaultModeRef.current = state.mode
+        setClaudeDefaultMode(state.mode)
+      }
+      // An external edit changed the local Claude default: let the
+      // new-session screen refresh its default too.
+      if (state.mode !== previousSaved) bumpDefaultPermissionRevision()
+    },
+    [bumpDefaultPermissionRevision],
+  )
+
+  const refreshLocalDefaultMode = useCallback(async () => {
+    try {
+      applyLocalDefaultMode(await window.ohMyCc.getClaudeDefaultPermissionMode())
+    } catch (error) {
+      setClaudeDefaultMeta({ configured: false, error: normalizeError(error) })
+    }
+  }, [applyLocalDefaultMode])
+
+  useEffect(() => {
+    void refreshLocalDefaultMode()
+  }, [refreshLocalDefaultMode, defaultPermissionRevision])
+
+  useEffect(() => {
+    const timer = window.setInterval(() => void refreshLocalDefaultMode(), 2000)
+    const onFocus = () => void refreshLocalDefaultMode()
+    window.addEventListener('focus', onFocus)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [refreshLocalDefaultMode])
+
+  const defaultModeDirty = claudeDefaultMode !== savedClaudeDefaultMode
+  const defaultModeNeedsBypass =
+    claudeDefaultMode === 'bypassPermissions' && !settings.allowBypassPermissions
+
+  const saveDefaultPermissionMode = async () => {
+    if (savingDefaultMode || !defaultModeDirty || defaultModeNeedsBypass) return
+    setSavingDefaultMode(true)
+    try {
+      const saved = await window.ohMyCc.setClaudeDefaultPermissionMode(claudeDefaultMode)
+      savedDefaultModeRef.current = saved.mode
+      selectedDefaultModeRef.current = saved.mode
+      setSavedClaudeDefaultMode(saved.mode)
+      setClaudeDefaultMode(saved.mode)
+      setClaudeDefaultMeta({ configured: saved.configured, ...(saved.error ? { error: saved.error } : {}) })
+      bumpDefaultPermissionRevision()
+      toast('默认权限已保存到本机 Claude Code 设置', 'success')
+    } catch (error) {
+      toast(normalizeError(error), 'error')
+    } finally {
+      setSavingDefaultMode(false)
+    }
   }
 
   const openLogDirectory = async () => {
@@ -194,6 +269,49 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                       </span>
                     </span>
                   </label>
+                  <div className="default-permission-field">
+                    <label className="field-label" htmlFor="default-permission-mode">
+                      默认会话权限
+                    </label>
+                    <select
+                      id="default-permission-mode"
+                      className="text-input"
+                      value={claudeDefaultMode}
+                      disabled={savingDefaultMode}
+                      onChange={(event) => {
+                        const next = event.target.value
+                        if (!isSdkPermissionMode(next)) return
+                        selectedDefaultModeRef.current = next
+                        setClaudeDefaultMode(next)
+                      }}
+                    >
+                      {SDK_PERMISSION_MODES.map((item) => (
+                        <option key={item} value={item}>
+                          {modeLabel(item)}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="muted">
+                      修改并保存会写入本机 Claude Code 用户设置（默认 <code>~/.claude/settings.json</code>）的 <code>permissions.defaultMode</code>；在外部修改该文件时，这里也会自动更新。新的会话会以此作为默认权限，Claude Code 项目级/本地设置仍可能覆盖它。
+                    </p>
+                    {claudeDefaultMeta?.error && <div className="inline-error">{claudeDefaultMeta.error}</div>}
+                    {claudeDefaultMeta && !claudeDefaultMeta.error && !claudeDefaultMeta.configured && (
+                      <p className="muted">本机 Claude Code 用户设置中尚未显式配置默认权限，当前显示为“手动批准”。</p>
+                    )}
+                    {defaultModeNeedsBypass && (
+                      <p className="muted">保存前请先开启上方“允许选择‘绕过权限’模式”。</p>
+                    )}
+                    <div className="field-actions">
+                      <button
+                        type="button"
+                        className="primary-button small"
+                        disabled={!defaultModeDirty || savingDefaultMode || defaultModeNeedsBypass}
+                        onClick={() => void saveDefaultPermissionMode()}
+                      >
+                        {savingDefaultMode ? '正在保存…' : '保存默认权限'}
+                      </button>
+                    </div>
+                  </div>
                 </section>
 
                 <section className="settings-section">
