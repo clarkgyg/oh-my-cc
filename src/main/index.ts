@@ -125,6 +125,12 @@ logInfo('startup', 'application starting', {
   defaultUserDataDir: userDataResolution.defaultDir,
   relocated: userDataResolution.relocated,
   logLevel: debugLogging ? 'debug' : 'info',
+  env: {
+    OH_MY_CC_DATA_DIR: Boolean(process.env.OH_MY_CC_DATA_DIR?.trim()),
+    OH_MY_CC_DEBUG: debugLogging,
+    OH_MY_CC_CLAUDE_EXE: Boolean(process.env.OH_MY_CC_CLAUDE_EXE?.trim()),
+    OH_MY_CC_REMOTE_DEBUG_PORT: Boolean(process.env.OH_MY_CC_REMOTE_DEBUG_PORT),
+  },
 })
 if (userDataResolution.relocated && userDataResolution.seed) {
   const seed = userDataResolution.seed
@@ -151,6 +157,17 @@ if (userDataResolution.relocated && userDataResolution.seed) {
 // Log crash diagnostics without changing Node's default crash handling.
 process.on('uncaughtExceptionMonitor', (error, origin) => {
   logError('process', 'uncaught exception', error, { origin })
+})
+process.on('unhandledRejection', (reason) => {
+  logError('process', 'unhandled promise rejection', reason)
+  // Adding this listener would otherwise swallow Node's default fatal
+  // handling. If nobody else is listening, re-surface it as an uncaught
+  // exception so the process still fails the way it did before logging.
+  if (process.listenerCount('unhandledRejection') === 1) {
+    setImmediate(() => {
+      throw reason instanceof Error ? reason : new Error(`Unhandled rejection: ${String(reason)}`)
+    })
+  }
 })
 process.on('warning', (warning) => {
   logWarn('process', 'node warning', {
@@ -203,7 +220,11 @@ async function refreshClaude(): Promise<void> {
     path: claudeInfo.path,
     version: claudeInfo.version,
     error: claudeInfo.error,
-    override: Boolean(settings.claudeExecutablePath || process.env.OH_MY_CC_CLAUDE_EXE),
+    overrideSource: settings.claudeExecutablePath?.trim()
+      ? 'settings.claudeExecutablePath'
+      : process.env.OH_MY_CC_CLAUDE_EXE?.trim()
+        ? 'OH_MY_CC_CLAUDE_EXE'
+        : 'auto',
   })
 }
 
@@ -298,11 +319,20 @@ type IpcHandler = (event: Electron.IpcMainInvokeEvent, ...args: any[]) => unknow
 
 function handleIpc(channel: string, listener: IpcHandler): void {
   ipcMain.handle(channel, async (event, ...args) => {
+    const startedAt = Date.now()
     try {
       return await listener(event, ...args)
     } catch (error) {
-      logError('ipc', 'IPC handler failed', error, { channel })
+      logError('ipc', 'IPC handler failed', error, {
+        channel,
+        durationMs: Date.now() - startedAt,
+      })
       throw error
+    } finally {
+      const durationMs = Date.now() - startedAt
+      if (durationMs >= 2000) {
+        logWarn('ipc', 'slow IPC handler', { channel, durationMs })
+      }
     }
   })
 }
@@ -643,6 +673,8 @@ app.whenReady().then(async () => {
   }
   if (!safeStorageAvailable) {
     logWarn('security', 'OS safeStorage is unavailable; SSH credentials use base64 fallback storage')
+  } else {
+    logInfo('security', 'OS safeStorage is available; SSH credentials are encrypted with the OS keyring')
   }
   sshService = new SshService(
     dataDir,
@@ -673,6 +705,7 @@ app.whenReady().then(async () => {
   manager = new SessionManager({
     dataDir,
     getClaudeExe: () => claudeInfo.path,
+    getClaudeVersion: () => claudeInfo.version,
     broadcast: sendEvent,
     notify: (kind, title, body) => {
       if (!Notification.isSupported()) return

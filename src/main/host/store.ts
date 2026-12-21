@@ -64,9 +64,18 @@ function readJson<T>(file: string, fallback: T): T {
 
 function writeJson(file: string, value: unknown): void {
   const directory = path.dirname(file)
-  fs.mkdirSync(directory, { recursive: true })
+  try {
+    fs.mkdirSync(directory, { recursive: true })
+  } catch (error) {
+    logError('store', 'failed to create the data directory (permissions or disk)', error, {
+      file: path.basename(file),
+      directory,
+    })
+    throw error
+  }
   const body = JSON.stringify(value, null, 2)
   const temporary = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`
+  let step = 'write-temporary'
   try {
     fs.writeFileSync(temporary, body, 'utf8')
     // Keep the last known-good file as a recovery copy. Only back up content
@@ -74,11 +83,21 @@ function writeJson(file: string, value: unknown): void {
     if (fs.existsSync(file)) {
       try {
         JSON.parse(fs.readFileSync(file, 'utf8'))
+        step = 'backup'
         fs.copyFileSync(file, `${file}.bak`)
-      } catch {
+        step = 'write-temporary'
+      } catch (error) {
         // The new file below is still written atomically.
+        step = 'write-temporary'
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          logWarn('store', 'failed to refresh the backup copy', {
+            file: path.basename(file),
+            error: error instanceof Error ? error.message : String(error),
+          })
+        }
       }
     }
+    step = 'atomic-rename'
     fs.renameSync(temporary, file)
   } catch (error) {
     try {
@@ -86,7 +105,16 @@ function writeJson(file: string, value: unknown): void {
     } catch {
       // Best effort cleanup of the temporary file.
     }
-    logError('store', 'failed to write data file', error, { file: path.basename(file) })
+    logError(
+      'store',
+      step === 'atomic-rename'
+        ? 'failed to atomically replace data file'
+        : step === 'backup'
+          ? 'failed to write data file backup'
+          : 'failed to write temporary data file',
+      error,
+      { file: path.basename(file), step },
+    )
     throw error
   }
 }

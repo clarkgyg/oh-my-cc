@@ -44,6 +44,18 @@ function runGitResult(cwd: string, args: string[], timeout = 8_000): Promise<Git
           const err = typeof stderr === 'string' ? stderr.trim() : ''
           const failure = error instanceof Error ? error.message : ''
           const code = error ? (error as { code?: unknown }).code : 0
+          if (error) {
+            const killed = (error as { killed?: boolean }).killed === true || code === 'ETIMEDOUT'
+            const fields = {
+              cwd,
+              args: args.slice(0, 3),
+              timeoutMs: timeout,
+              status: typeof code === 'number' ? code : null,
+              detail: (err || failure).slice(0, 300),
+            }
+            if (killed) logWarn('git', 'git command timed out', fields)
+            else logDebug('git', 'git command failed', fields)
+          }
           resolve({
             ok: !error,
             stdout: out,
@@ -53,6 +65,11 @@ function runGitResult(cwd: string, args: string[], timeout = 8_000): Promise<Git
         },
       )
     } catch (error) {
+      logDebug('git', 'failed to launch git', {
+        cwd,
+        args: args.slice(0, 3),
+        error: error instanceof Error ? error.message : String(error),
+      })
       resolve({
         ok: false,
         stdout: '',

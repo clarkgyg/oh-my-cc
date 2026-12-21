@@ -55,7 +55,15 @@ pnpm start        # 运行构建产物
 - **变更审查**：从本会话成功的 Edit/Write 工具调用生成变更列表和 diff 抽屉（当前为工具记录推导，不是 `git diff`）。
 - **会话持久化与恢复**：自己维护归一化事件的 JSONL 日志；恢复对话使用 SDK session id / `resume`。也会列出本机 Claude Code 已有、且项目目录仍存在的会话；首次打开时通过 SDK 导入历史消息。
 - **本地设置与诊断**：可执行文件路径、版本、MCP 连接数、模型；设置里可手动填写 `claude.exe` 路径。
-- **主进程日志**：`<数据目录>/logs/main-YYYY-MM-DD.log` 分 `error / warn / info / debug` 四级，默认只写 `info` 及以上；`OH_MY_CC_DEBUG=1`（或 `logger.setLevel('debug')`）时额外写入 `debug`：Claude Code stderr、未处理的 SDK 消息类型、Git 分支与工作区探测结果、SSH 命令请求/目录列表、短命查询失败等调试细节。`info` 记录启动、窗口与渲染进程健康、IPC 异常、设置变更、会话/运行时生命周期（启动、初始化、状态变化、轮次结束、权限请求与决定、中断、后台任务、删除等）、Claude Code 可执行文件解析、存储读写/恢复、userData 迁移、Git 工作树创建，以及 SSH 主机、连接、命令结果、SFTP、终端和隧道事件。单日文件超过 5 MB 自动轮转，启动和跨天时清理超过 30 天的旧日志；字段与文本会脱敏密码、口令、token、Bearer/API key 等，不记录消息正文、工具输入输出和附件内容。设置 → 本机设置提供“打开日志目录”按钮。
+- **主进程日志**：`<数据目录>/logs/main-YYYY-MM-DD.log` 分 `error / warn / info / debug` 四级，默认只写 `info` 及以上；`OH_MY_CC_DEBUG=1`（或 `logger.setLevel('debug')`）时额外写入 `debug`：Claude Code stderr、未处理的 SDK 消息类型、SDK 查询/模型列表读取失败、Git 分支与工作区探测及非超时失败、SSH 命令请求/目录列表等调试细节。`info` 记录：
+  - 启动环境（版本、数据目录重定位与迁移的复制/跳过/失败清单、`OH_MY_CC_*` 变量是否生效）、窗口创建与就绪耗时、second-instance、单实例锁退出；
+  - 主进程 `uncaughtException` / `unhandledRejection`、渲染进程未捕获异常与未处理 rejection（`[renderer]`）、`render-process-gone`、`unresponsive`、`child-process-gone`、页面加载/预加载失败、IPC handler 异常（通道名、清洗后的错误）与超过 2 秒的慢 IPC 警告；
+  - 设置变更（`claudeExecutablePath`、`allowBypassPermissions` 等）、`settings.json` / `sessions.json` 读取失败与 `.bak` 回退、写入/备份/原子 rename 失败、事件缓存读写失败；
+  - Claude Code 可执行文件解析（路径、版本、`--version` 读取失败、`OH_MY_CC_CLAUDE_EXE` / 设置覆盖来源、无可用候选）、`safeStorage` 可用性（不可用或加密失败时 warn，提示 base64 回落）、运行时版本与 `--version` 不一致；
+  - 会话生命周期（创建、恢复时 `resume: true`、重命名、归档、删除均带 ID 短码/cwd/模型/权限模式）、Claude Code 进程启动与 PID、退出码/信号、运行时长与异常退出、SDK 初始化、每轮开始与完成（耗时、isError、numTurns、token 用量汇总、首字 TTFT）、中断、停止后台任务、权限请求与决定（工具名、allow/allow_always/deny、等待时长）、短命查询失败/超时；
+  - 会话列表刷新、模型/斜杠命令目录读取、转录导入耗时；
+  - SSH 主机增删改、config 导入数量、连接/认证失败、断开、exec 退出码/耗时/超时、SFTP 失败、隧道端口冲突/断开、终端退出原因、集群汇总、凭据解密失败；Git 工作树创建失败、git 超时。
+  单日文件超过 5 MB 自动轮转，启动和跨天时清理超过 30 天的旧日志；字段与文本会脱敏密码、口令、token、Bearer/API key 等，不记录消息正文、工具输入输出和附件内容。设置 → 本机设置提供“打开日志目录”按钮。
 - **SSH 工作台**（参考 DSH 插件 `@linxin666/dsh-ssh`）：左侧“新建会话”下方、“工作区”标题行上方的 **SSH** 入口打开独立工作台，包含「主机 / 终端 / 文件传输 / 隧道 / 集群」五个页签。主机页支持手动添加、编辑、删除、连接测试和从 `~/.ssh/config` 导入（HostName/User/Port/IdentityFile，跳过通配符与 Match）；支持私钥文件（可带口令）、密码与 SSH Agent 认证，密码/口令经 Electron `safeStorage` 加密保存在本机应用数据的 `ssh-hosts.json`，摘要接口不返回凭据。终端页基于 `ssh2` 与 xterm.js，多标签各自持有 PTY，可切换和关闭；文件传输页经 SFTP 浏览远程目录、上传本机多文件、下载远程文件；隧道页创建仅监听 `127.0.0.1` 的本地端口转发并列出/停止；集群页可勾选多台主机并发执行同一命令并分别显示退出码、stdout、stderr 与耗时（最大并发 8）。SSH 功能只用于远程运维终端/文件/隧道，不改变本机 Claude Code 的会话与模型运行位置。
 - **Windows 通知**：窗口不在前台时，等待审批、完成或出错会尝试发系统通知。
 

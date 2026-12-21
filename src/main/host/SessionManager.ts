@@ -67,6 +67,7 @@ interface SessionState {
 export interface SessionManagerDeps {
   dataDir: string
   getClaudeExe: () => string | null
+  getClaudeVersion?: () => string | null
   broadcast: (event: HostEvent) => void
   notify?: (kind: 'permission' | 'done' | 'error', title: string, body: string) => void
 }
@@ -213,6 +214,7 @@ export class SessionManager {
   }
 
   async refreshFromSdk(): Promise<void> {
+    const startedAt = Date.now()
     try {
       const infos = await listSessions({ limit: 300 })
       for (const info of infos) {
@@ -249,6 +251,7 @@ export class SessionManager {
       native: this.sdkInfos.size,
       total: this.summaries.size,
       meta: this.meta.size,
+      durationMs: Date.now() - startedAt,
     })
     this.deps.broadcast({ type: 'sessions', sessions: this.listSessions() })
   }
@@ -431,6 +434,30 @@ export class SessionManager {
     this.gitBranches.set(cwd.toLowerCase(), await detectGitBranch(cwd))
   }
 
+  /** Non-sensitive session identity fields shared by lifecycle log entries. */
+  private sessionLogContext(id: string): {
+    sessionId: string
+    cwd: string | undefined
+    model: string | undefined
+    permissionMode: string | undefined
+  } {
+    const summary = this.summaries.get(id)
+    const meta = this.meta.get(id)
+    const state = this.states.get(id)
+    return {
+      sessionId: shortId(id),
+      cwd: summary?.cwd ?? meta?.cwd,
+      model:
+        state?.info.model ??
+        summary?.model ??
+        state?.info.requestedModel ??
+        summary?.requestedModel ??
+        meta?.model ??
+        meta?.requestedModel,
+      permissionMode: state?.info.permissionMode ?? summary?.permissionMode ?? meta?.permissionMode,
+    }
+  }
+
   private async refreshGitBranches(): Promise<void> {
     const cwds = new Set<string>()
     for (const summary of this.summaries.values()) if (summary.cwd) cwds.add(summary.cwd)
@@ -470,12 +497,19 @@ export class SessionManager {
       // version of the app. The SDK can read its transcript without starting
       // a model turn, so import it once and cache the normalized events.
       try {
+        const importStartedAt = Date.now()
         const info = this.sdkInfos.get(id)
         const messages = await getSessionMessages(id, { dir: info?.cwd ?? this.meta.get(id)?.cwd })
         if (messages.length > 0) {
           const imported = this.normalizeHistory(messages)
           for (const event of imported) upsert(state, event)
           if (imported.length > 0) this.store.rewriteEvents(id, imported)
+          logInfo('sessions', 'transcript imported', {
+            sessionId: shortId(id),
+            messages: messages.length,
+            events: imported.length,
+            durationMs: Date.now() - importStartedAt,
+          })
         }
       } catch (error) {
         logDebug('sessions', 'failed to import messages from the Claude Code transcript', {
@@ -697,6 +731,7 @@ export class SessionManager {
       sessionId: id,
       cwd: summary.cwd,
       claudeExe,
+      expectedClaudeVersion: this.deps.getClaudeVersion?.() ?? null,
       initialMode: state.info.permissionMode ?? summary.permissionMode ?? 'default',
       model: state.info.requestedModel ?? summary.requestedModel ?? state.info.model ?? summary.model,
       effort: state.info.requestedEffort ?? summary.requestedEffort,
@@ -920,7 +955,11 @@ export class SessionManager {
     this.states.set(id, state)
     this.emitSummary(id)
     this.deps.broadcast({ type: 'sessions', sessions: this.listSessions() })
-    logInfo('session', 'session created', { sessionId: shortId(id), cwd, worktree: Boolean(input.worktree) })
+    logInfo('session', 'session created', {
+      ...this.sessionLogContext(id),
+      cwd,
+      worktree: Boolean(input.worktree),
+    })
 
     await this.sendMessage(id, text, attachmentsList)
     return this.getDetail(id)
@@ -948,14 +987,14 @@ export class SessionManager {
   }
 
   async interrupt(id: string): Promise<void> {
-    logInfo('session', 'interrupt requested', { sessionId: shortId(id) })
+    logInfo('session', 'interrupt requested', this.sessionLogContext(id))
     await this.runtimes.get(id)?.interrupt()
   }
 
   async stopBackgroundTask(id: string, taskId: string): Promise<void> {
     const runtime = this.runtimes.get(id)
     if (!runtime) throw new Error('会话当前没有运行中的 Claude Code 进程。')
-    logInfo('session', 'stopping background task', { sessionId: shortId(id), taskId })
+    logInfo('session', 'stopping background task', { ...this.sessionLogContext(id), taskId })
     await runtime.stopTask(taskId)
   }
 
@@ -1192,6 +1231,7 @@ export class SessionManager {
   private async loadSlashCommandCatalog(cwd: string, claudeExe: string): Promise<SlashCommandOption[]> {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 20_000)
+    const startedAt = Date.now()
     let catalogQuery: ReturnType<typeof query> | null = null
     try {
       catalogQuery = query({
@@ -1206,7 +1246,7 @@ export class SessionManager {
         },
       })
       const commands = await catalogQuery.supportedCommands()
-      return commands
+      const mapped = commands
         .filter((command) => typeof command.name === 'string' && command.name.length > 0 && !command.name.startsWith('__'))
         .map((command) => ({
           name: command.name,
@@ -1215,6 +1255,12 @@ export class SessionManager {
           ...(Array.isArray(command.aliases) && command.aliases.length > 0 ? { aliases: command.aliases } : {}),
           ...(command.builtin === true ? { builtin: true } : {}),
         }))
+      logInfo('catalog', 'slash command catalog loaded', {
+        cwd,
+        count: mapped.length,
+        durationMs: Date.now() - startedAt,
+      })
+      return mapped
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       logWarn('catalog', 'failed to load slash command catalog', error, {
@@ -1236,6 +1282,7 @@ export class SessionManager {
   private async loadModelCatalog(cwd: string, claudeExe: string): Promise<ModelOption[]> {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 20_000)
+    const startedAt = Date.now()
     let catalogQuery: ReturnType<typeof query> | null = null
     try {
       catalogQuery = query({
@@ -1250,7 +1297,7 @@ export class SessionManager {
         },
       })
       const models = await catalogQuery.supportedModels()
-      return models.map((model) => ({
+      const mapped = models.map((model) => ({
         value: model.value,
         displayName: model.displayName,
         description: model.description,
@@ -1261,6 +1308,12 @@ export class SessionManager {
           ? { supportedEffortLevels: [...model.supportedEffortLevels] }
           : {}),
       }))
+      logInfo('catalog', 'model catalog loaded', {
+        cwd,
+        count: mapped.length,
+        durationMs: Date.now() - startedAt,
+      })
+      return mapped
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       logWarn('catalog', 'failed to load model catalog', error, {
@@ -1367,6 +1420,7 @@ export class SessionManager {
       tool: pending?.toolName ?? null,
       decision,
       hasMessage: Boolean(message),
+      waitedMs: pending ? Date.now() - pending.createdAt : undefined,
     })
     runtime.resolvePermission(requestId, decision, message)
   }
@@ -1406,7 +1460,7 @@ export class SessionManager {
     if (summary) summary.title = clean
     this.emitSummary(id)
     logInfo('session', 'session renamed', {
-      sessionId: shortId(id),
+      ...this.sessionLogContext(id),
       nativeApplied,
       titleLength: clean.length,
     })
@@ -1450,7 +1504,7 @@ export class SessionManager {
     if (summary) summary.archived = archived
     this.emitSummary(id)
     this.deps.broadcast({ type: 'sessions', sessions: this.listSessions() })
-    logInfo('session', 'archive state changed', { sessionId: shortId(id), archived })
+    logInfo('session', 'archive state changed', { ...this.sessionLogContext(id), archived })
   }
 
   /**
@@ -1465,7 +1519,8 @@ export class SessionManager {
     if (summary && (summary.status === 'running' || summary.status === 'awaiting_permission')) {
       throw new Error('会话正在运行，请先停止它，等状态变为空闲后再删除。')
     }
-    logInfo('session', 'deleting session', { sessionId: shortId(id) })
+    const logContext = this.sessionLogContext(id)
+    logInfo('session', 'deleting session', logContext)
     const cwd = summary?.cwd || meta?.cwd || undefined
     const runtime = this.runtimes.get(id)
     // A live runtime means a Claude Code child was started for this id, even
@@ -1501,7 +1556,7 @@ export class SessionManager {
     this.store.deleteEvents(id)
     this.deps.broadcast({ type: 'session:removed', sessionId: id })
     this.deps.broadcast({ type: 'sessions', sessions: this.listSessions() })
-    logInfo('session', 'session deleted', { sessionId: shortId(id) })
+    logInfo('session', 'session deleted', logContext)
   }
 
   disposeAll(): void {

@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { logDebug, logInfo, logWarn } from './logger'
 
 export interface ResolvedClaude {
   path: string | null
@@ -59,47 +60,67 @@ async function whereClaude(): Promise<string[]> {
 export async function findClaudeExecutable(
   override?: string | null,
 ): Promise<{ path: string | null; error?: string }> {
-  const candidates: string[] = []
-  const add = (value: string | null | undefined) => {
-    if (value && value.trim()) candidates.push(value.trim().replace(/^"|"$/g, ''))
+  const candidates: Array<{ value: string; source: string }> = []
+  const add = (value: string | null | undefined, source: string) => {
+    if (value && value.trim()) candidates.push({ value: value.trim().replace(/^"|"$/g, ''), source })
   }
 
-  add(override)
-  add(process.env.OH_MY_CC_CLAUDE_EXE)
+  add(override, 'settings.claudeExecutablePath')
+  add(process.env.OH_MY_CC_CLAUDE_EXE, 'OH_MY_CC_CLAUDE_EXE')
 
   const home = os.homedir()
-  add(path.join(home, '.local', 'bin', 'claude.exe'))
+  add(path.join(home, '.local', 'bin', 'claude.exe'), '~/.local/bin')
 
   for (const found of await whereClaude()) {
     const ext = path.extname(found).toLowerCase()
     if (ext === '.exe') {
-      add(found)
+      add(found, 'where.exe')
     } else if (ext === '.cmd' || ext === '.bat' || ext === '.ps1') {
-      for (const candidate of readShimCandidates(found)) add(candidate)
+      for (const candidate of readShimCandidates(found)) add(candidate, `shim:${path.basename(found)}`)
       // Also look for a sibling native exe next to a `.cmd` shim.
       const sibling = found.replace(/\.(cmd|bat|ps1)$/i, '.exe')
-      add(sibling)
+      add(sibling, 'shim-sibling')
     }
   }
 
   const npmDefault = path.join(process.env.APPDATA ?? '', 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe')
-  add(npmDefault)
+  add(npmDefault, 'npm-default')
+
+  logDebug('claude', 'resolving Claude Code executable', {
+    candidates: candidates.length,
+    hasSettingsOverride: Boolean(override?.trim()),
+    hasEnvOverride: Boolean(process.env.OH_MY_CC_CLAUDE_EXE?.trim()),
+    sources: [...new Set(candidates.map((candidate) => candidate.source))],
+  })
 
   const seen = new Set<string>()
-  for (const raw of candidates) {
+  for (const candidate of candidates) {
+    const raw = candidate.value
     const normalized = path.resolve(raw)
     const key = normalized.toLowerCase()
     if (seen.has(key)) continue
     seen.add(key)
     try {
-      if (!normalized.toLowerCase().endsWith('.exe')) continue
-      if (!fs.existsSync(normalized) || !fs.statSync(normalized).isFile()) continue
+      if (!normalized.toLowerCase().endsWith('.exe')) {
+        logDebug('claude', 'candidate skipped: not an .exe', { path: normalized, source: candidate.source })
+        continue
+      }
+      if (!fs.existsSync(normalized) || !fs.statSync(normalized).isFile()) {
+        logDebug('claude', 'candidate skipped: file missing', { path: normalized, source: candidate.source })
+        continue
+      }
+      logDebug('claude', 'candidate selected', { path: normalized, source: candidate.source })
       return { path: normalized }
     } catch {
       // Keep looking.
+      logDebug('claude', 'candidate skipped: stat failed', { path: normalized, source: candidate.source })
     }
   }
 
+  logWarn('claude', 'no usable claude.exe found', {
+    tried: seen.size,
+    sources: [...new Set(candidates.map((candidate) => candidate.source))],
+  })
   return {
     path: null,
     error:
@@ -118,6 +139,11 @@ export async function resolveClaude(override?: string | null): Promise<ResolvedC
         .split(/\r?\n/)[0] ?? null
   } catch {
     // Version is diagnostic only; the SDK call itself will surface real errors.
+  }
+  if (!version) {
+    logWarn('claude', 'could not read the Claude Code version from --version', { path: found.path })
+  } else {
+    logDebug('claude', 'Claude Code version probe succeeded', { path: found.path, version })
   }
   return { path: found.path, version }
 }

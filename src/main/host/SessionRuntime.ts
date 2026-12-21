@@ -35,6 +35,8 @@ export interface SessionRuntimeDeps {
   sessionId: string
   cwd: string
   claudeExe: string
+  /** Version reported by `claude --version`, used to detect SDK/CLI mismatch. */
+  expectedClaudeVersion?: string | null
   initialMode: SdkPermissionMode
   model?: string
   /** Reasoning effort level from local Claude Code's supportedEffortLevels. */
@@ -71,6 +73,12 @@ interface ToolStart {
 function errorText(error: unknown): string {
   if (error instanceof Error) return error.message
   return typeof error === 'string' ? error : JSON.stringify(error)
+}
+
+function versionCore(value: string | null | undefined): string | null {
+  if (!value) return null
+  const match = /\d+\.\d+\.\d+/.exec(value)
+  return match ? match[0] : null
 }
 
 function blockText(content: unknown): string {
@@ -248,6 +256,12 @@ export class SessionRuntime {
   private draftTimer: NodeJS.Timeout | null = null
   private modelsRequested = false
   private stderrTail: string[] = []
+  private processPid: number | null = null
+  private processStartedAt: number | null = null
+  private lastExitCode: number | null = null
+  private processExitLogged = false
+  private turnStartedAt: number | null = null
+  private firstVisibleOutputLogged = false
 
   constructor(deps: SessionRuntimeDeps) {
     this.sessionId = deps.sessionId
@@ -319,7 +333,10 @@ export class SessionRuntime {
   start(): void {
     if (this.started || this.disposed) return
     this.started = true
-    const options: Options = {
+    const options: Options & {
+      onProcessSpawned?: (pid: number, info?: { spawnSyncMs?: number }) => void
+      onProcessExit?: (exitCode: number | null) => void
+    } = {
       cwd: this.deps.cwd,
       pathToClaudeCodeExecutable: this.deps.claudeExe,
       includePartialMessages: true,
@@ -340,18 +357,54 @@ export class SessionRuntime {
       ...(this.deps.model ? { model: this.deps.model } : {}),
       ...(this.deps.effort ? { effort: this.deps.effort as EffortLevel } : {}),
       ...(this.deps.resume ? { resume: this.sessionId } : { sessionId: this.sessionId }),
+      // Runtime-only SDK hooks (not present in the published .d.ts yet).
+      onProcessSpawned: (pid, info) => {
+        this.processPid = pid
+        this.processStartedAt = Date.now()
+        logInfo('runtime', 'Claude Code process spawned', {
+          sessionId: this.sessionId.slice(0, 8),
+          pid,
+          spawnSyncMs: info?.spawnSyncMs,
+        })
+      },
+      onProcessExit: (exitCode) => {
+        this.logProcessExit(exitCode)
+      },
     }
 
     try {
       this.queryInstance = query({ prompt: this.prompt, options })
       void this.pump(this.queryInstance)
     } catch (error) {
+      logError('runtime', 'Claude Code process failed to start', error, {
+        sessionId: this.sessionId.slice(0, 8),
+        claudeExe: this.deps.claudeExe,
+      })
       this.reportFailure(errorText(error))
       this.clearDraft()
       this.drainPending('Claude Code 进程启动失败。')
       this.finishExit()
       this.deps.handlers.onClosed()
     }
+  }
+
+  private logProcessExit(exitCode: number | null): void {
+    if (this.processExitLogged) return
+    this.processExitLogged = true
+    this.lastExitCode = exitCode
+    const runtimeMs = this.processStartedAt === null ? undefined : Date.now() - this.processStartedAt
+    const abnormal = exitCode !== 0 && !this.disposed
+    const fields = {
+      sessionId: this.sessionId.slice(0, 8),
+      pid: this.processPid,
+      exitCode,
+      signal: exitCode === null ? 'unknown-or-signal' : null,
+      runtimeMs,
+      abnormal,
+      disposed: this.disposed,
+    }
+    if (abnormal) logWarn('runtime', 'Claude Code process exited abnormally', fields)
+    else logInfo('runtime', 'Claude Code process exited', fields)
   }
 
   private async pump(activeQuery: Query): Promise<void> {
@@ -367,6 +420,7 @@ export class SessionRuntime {
     } catch (error) {
       if (!this.disposed) this.reportFailure(errorText(error))
     } finally {
+      if (!this.processExitLogged) this.logProcessExit(this.lastExitCode)
       if (!this.disposed) {
         this.clearDraft()
         this.drainPending('Claude Code 进程已结束。')
@@ -395,6 +449,9 @@ export class SessionRuntime {
     logError('runtime', 'Claude Code runtime failure', undefined, {
       sessionId: this.sessionId.slice(0, 8),
       message: message.slice(0, 1500),
+      pid: this.processPid,
+      exitCode: this.lastExitCode,
+      runtimeMs: this.processStartedAt === null ? undefined : Date.now() - this.processStartedAt,
     })
     const event: ErrorEvent = {
       id: `error:${randomUUID()}`,
@@ -408,6 +465,13 @@ export class SessionRuntime {
 
   send(text: string, attachments: AttachmentPayload[] = []): void {
     if (this.disposed) throw new Error('会话已关闭。')
+    this.turnStartedAt = Date.now()
+    this.firstVisibleOutputLogged = false
+    logInfo('runtime', 'turn started', {
+      sessionId: this.sessionId.slice(0, 8),
+      textLength: text.length,
+      attachments: attachments.length,
+    })
     const uuid = randomUUID()
     const event: UserEvent = {
       id: `user:${uuid}`,
@@ -500,9 +564,13 @@ export class SessionRuntime {
         await this.queryInstance.applyFlagSettings({
           effortLevel: this.info.requestedEffort as EffortLevel,
         })
-      } catch {
+      } catch (error) {
         // The CLI clamps unsupported levels on its own; a rejected re-apply
         // must not undo the model switch.
+        logDebug('sdk', 'failed to re-apply effort after model switch', {
+          sessionId: this.sessionId.slice(0, 8),
+          error: error instanceof Error ? error.message : String(error),
+        })
       }
     }
     await this.refreshEffort()
@@ -542,9 +610,13 @@ export class SessionRuntime {
       if (this.info.effort === next) return
       this.info = { ...this.info, effort: next }
       this.deps.handlers.onInfo(this.info)
-    } catch {
+    } catch (error) {
       // Older CLIs may not answer get_settings; the requested level still
       // applies to this session through Options.effort / applyFlagSettings.
+      logDebug('sdk', 'failed to read applied effort from SDK settings', {
+        sessionId: this.sessionId.slice(0, 8),
+        error: error instanceof Error ? error.message : String(error),
+      })
     }
   }
 
@@ -598,6 +670,12 @@ export class SessionRuntime {
       const onAbort = () => {
         if (!this.pending.delete(requestId)) return
         options.signal.removeEventListener('abort', onAbort)
+        logDebug('permission', 'permission request aborted', {
+          sessionId: this.sessionId.slice(0, 8),
+          requestId,
+          tool: pending.toolName,
+          waitedMs: Date.now() - pending.createdAt,
+        })
         resolve({ behavior: 'deny', message: '操作已中止。' })
         this.deps.handlers.onPermissionResolved(requestId)
         if (this.pending.size === 0 && !this.disposed) this.deps.handlers.onStatus('running')
@@ -632,8 +710,12 @@ export class SessionRuntime {
         else if (msg.subtype === 'task_progress') this.handleTaskProgress(msg)
         else if (msg.subtype === 'task_notification') this.handleTaskNotification(msg)
         else if (msg.subtype === 'compact_boundary') {
-          void this.refreshContextUsage().catch(() => {
+          void this.refreshContextUsage().catch((error) => {
             // Context usage is best effort and may be unavailable on older CLIs.
+            logDebug('sdk', 'failed to refresh context usage', {
+              sessionId: this.sessionId.slice(0, 8),
+              error: error instanceof Error ? error.message : String(error),
+            })
           })
         }
         return
@@ -678,6 +760,15 @@ export class SessionRuntime {
       servedByAnthropic: typeof msg.served_by_anthropic === 'boolean' ? msg.served_by_anthropic : this.info.servedByAnthropic,
     }
     this.info = next
+    const expectedVersion = versionCore(this.deps.expectedClaudeVersion)
+    const reportedVersion = versionCore(next.claudeCodeVersion)
+    if (expectedVersion && reportedVersion && expectedVersion !== reportedVersion) {
+      logWarn('runtime', 'Claude Code version mismatch', {
+        sessionId: this.sessionId.slice(0, 8),
+        expected: expectedVersion,
+        reported: reportedVersion,
+      })
+    }
     logInfo('runtime', 'Claude Code initialized', {
       sessionId: this.sessionId.slice(0, 8),
       version: next.claudeCodeVersion,
@@ -717,8 +808,12 @@ export class SessionRuntime {
           if (current) this.info = { ...this.info, autoModeSupported: current.supportsAutoMode !== false }
           this.deps.handlers.onInfo(this.info)
         })
-        .catch(() => {
+        .catch((error) => {
           // Older CLIs or custom providers may not expose a model list.
+          logDebug('sdk', 'failed to read the SDK model list', {
+            sessionId: this.sessionId.slice(0, 8),
+            error: error instanceof Error ? error.message : String(error),
+          })
         })
     }
   }
@@ -930,6 +1025,23 @@ export class SessionRuntime {
         return
     }
     this.scheduleDraft()
+    const draft = this.draft
+    if (draft) {
+      if (draft.thinking.trim().length > 0) this.noteFirstVisibleOutput('thinking')
+      else if (draft.text.trim().length > 0) this.noteFirstVisibleOutput('text')
+      else if (draft.toolName) this.noteFirstVisibleOutput('tool')
+    }
+  }
+
+  /** Time from the user's message entering this runtime to the first visible output. */
+  private noteFirstVisibleOutput(kind: string): void {
+    if (this.firstVisibleOutputLogged) return
+    this.firstVisibleOutputLogged = true
+    logInfo('runtime', 'first visible output', {
+      sessionId: this.sessionId.slice(0, 8),
+      kind,
+      ttftMs: this.turnStartedAt === null ? undefined : Date.now() - this.turnStartedAt,
+    })
   }
 
   private scheduleDraft(): void {
@@ -959,6 +1071,12 @@ export class SessionRuntime {
     const blocks = (msg.message?.content ?? []) as Array<Record<string, any>>
     const timestamp = Date.now()
     const parentToolUseId = (msg.parent_tool_use_id as string | null) ?? null
+    if (!parentToolUseId) {
+      const firstKind = blocks.find(
+        (block) => block.type === 'text' || block.type === 'thinking' || block.type === 'tool_use',
+      )?.type
+      if (firstKind) this.noteFirstVisibleOutput(String(firstKind))
+    }
     blocks.forEach((block, index) => {
       if (block.type === 'text' && typeof block.text === 'string' && block.text.length > 0) {
         const event: AssistantEvent = {
@@ -1058,6 +1176,24 @@ export class SessionRuntime {
     this.deps.handlers.onStatus('idle')
     this.deps.handlers.onResult({ isError })
     const tokenUsage = tokenUsageFromResult(msg, this.info.tokenUsage)
+    logInfo('runtime', 'turn completed', {
+      sessionId: this.sessionId.slice(0, 8),
+      isError,
+      subtype: String(msg.subtype ?? 'success'),
+      durationMs: typeof msg.duration_ms === 'number' ? msg.duration_ms : undefined,
+      numTurns: typeof msg.num_turns === 'number' ? msg.num_turns : undefined,
+      wallMs: this.turnStartedAt === null ? undefined : Date.now() - this.turnStartedAt,
+      // Not named "tokens": the logger redacts any field whose key looks like a secret.
+      usage: tokenUsage
+        ? {
+            total: tokenUsage.totalTokens,
+            uncachedInput: tokenUsage.uncachedInputTokens,
+            cacheRead: tokenUsage.cacheReadTokens,
+            cacheWrite: tokenUsage.cacheWriteTokens,
+            output: tokenUsage.outputTokens,
+          }
+        : undefined,
+    })
     if (tokenUsage) {
       this.info = { ...this.info, tokenUsage }
       this.deps.handlers.onInfo(this.info)

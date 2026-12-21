@@ -20,6 +20,7 @@ test('logger filters levels, redacts secrets and serializes errors', () => {
       nested: { token: 'tok_123456789' },
       note: 'Authorization: Bearer abcdef123456789',
       count: 3,
+      usage: { total: 123, input: 100, output: 23 },
     })
     logger.error('sdk', 'request failed', new Error('bad key sk-abcdefghijklmnop'), {
       code: 'E_TEST',
@@ -35,6 +36,7 @@ test('logger filters levels, redacts secrets and serializes errors', () => {
     assert.equal(text.includes('sk-abcdefghijklmnop'), false)
     assert.ok(text.includes('[REDACTED]'))
     assert.ok(text.includes('"count":3'))
+    assert.ok(text.includes('"usage":{"total":123,"input":100,"output":23}'))
     assert.ok(text.includes('ERROR [sdk] request failed'))
     assert.ok(text.includes('"code":"E_TEST"'))
     assert.ok(text.includes('"name":"Error"'))

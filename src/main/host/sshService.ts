@@ -135,7 +135,8 @@ export class SshService {
     try {
       if (value.startsWith('b64:')) return Buffer.from(value.slice(4), 'base64').toString('utf8')
       if (this.codec) return this.codec.decrypt(value)
-    } catch {
+    } catch (error) {
+      logError('ssh', 'failed to decrypt stored SSH credential', error)
       throw new Error('无法解密 SSH 凭据；请重新编辑主机并填写凭据。')
     }
     return undefined
@@ -389,7 +390,17 @@ export class SshService {
         resolve(client)
       })
       client.on('error', (error) => {
-        logWarn('ssh', 'connection error', error, { alias })
+        const level = (error as { level?: unknown }).level
+        const code = (error as { code?: unknown }).code
+        const message = error instanceof Error ? error.message : String(error)
+        const authFailure =
+          level === 'client-authentication' || /authentication|auth method|permission denied/i.test(message)
+        logWarn('ssh', authFailure ? 'SSH authentication failed' : 'connection error', error, {
+          alias,
+          level: typeof level === 'string' ? level : undefined,
+          code: typeof code === 'string' ? code : undefined,
+          authFailure,
+        })
         if (!settled) {
           settled = true
           reject(error)
@@ -626,9 +637,15 @@ export class SshService {
 
   private async withSftp<T>(alias: string, run: (sftp: SFTPWrapper) => Promise<T>): Promise<T> {
     const client = await this.connect(alias)
-    const sftp = await new Promise<SFTPWrapper>((resolve, reject) => {
-      client.sftp((error, value) => (error ? reject(error) : resolve(value)))
-    })
+    let sftp: SFTPWrapper
+    try {
+      sftp = await new Promise<SFTPWrapper>((resolve, reject) => {
+        client.sftp((error, value) => (error ? reject(error) : resolve(value)))
+      })
+    } catch (error) {
+      logWarn('ssh', 'failed to open SFTP session', error, { alias })
+      throw error
+    }
     try {
       return await run(sftp)
     } finally {
@@ -641,7 +658,8 @@ export class SshService {
   }
 
   async listDirectory(alias: string, target?: string): Promise<SshDirectoryListing> {
-    return this.withSftp(alias, async (sftp) => {
+    try {
+      return await this.withSftp(alias, async (sftp) => {
       const home = await new Promise<string>((resolve, reject) => {
         sftp.realpath(target?.trim() || '.', (error, resolved) => (error ? reject(error) : resolve(resolved)))
       })
@@ -686,22 +704,37 @@ export class SshService {
       })
       logDebug('ssh', 'directory listed', { alias, path: home, entries: entries.length })
       return { path: home, entries }
-    })
+      })
+    } catch (error) {
+      logWarn('ssh', 'failed to list remote directory', error, { alias, target: target ?? '.' })
+      throw error
+    }
   }
 
   async uploadFiles(alias: string, localPaths: string[], remoteDir: string): Promise<string[]> {
     const uploaded: string[] = []
     const startedAt = Date.now()
-    await this.withSftp(alias, async (sftp) => {
-      for (const localPath of localPaths) {
-        if (!fs.existsSync(localPath) || !fs.statSync(localPath).isFile()) throw new Error(`本地文件不存在：${localPath}`)
-        const remotePath = path.posix.join(remoteDir, path.basename(localPath)).replace(/\/+/g, '/')
-        await new Promise<void>((resolve, reject) => {
-          sftp.fastPut(localPath, remotePath, (error) => (error ? reject(error) : resolve()))
-        })
-        uploaded.push(remotePath)
-      }
-    })
+    try {
+      await this.withSftp(alias, async (sftp) => {
+        for (const localPath of localPaths) {
+          if (!fs.existsSync(localPath) || !fs.statSync(localPath).isFile()) throw new Error(`本地文件不存在：${localPath}`)
+          const remotePath = path.posix.join(remoteDir, path.basename(localPath)).replace(/\/+/g, '/')
+          await new Promise<void>((resolve, reject) => {
+            sftp.fastPut(localPath, remotePath, (error) => (error ? reject(error) : resolve()))
+          })
+          uploaded.push(remotePath)
+        }
+      })
+    } catch (error) {
+      logWarn('ssh', 'file upload failed', error, {
+        alias,
+        remoteDir,
+        requested: localPaths.length,
+        uploaded: uploaded.length,
+        durationMs: Date.now() - startedAt,
+      })
+      throw error
+    }
     logInfo('ssh', 'files uploaded', {
       alias,
       count: uploaded.length,
@@ -714,11 +747,21 @@ export class SshService {
   async downloadFile(alias: string, remotePath: string, localPath: string): Promise<void> {
     const startedAt = Date.now()
     fs.mkdirSync(path.dirname(localPath), { recursive: true })
-    await this.withSftp(alias, (sftp) =>
-      new Promise<void>((resolve, reject) => {
-        sftp.fastGet(remotePath, localPath, (error) => (error ? reject(error) : resolve()))
-      }),
-    )
+    try {
+      await this.withSftp(alias, (sftp) =>
+        new Promise<void>((resolve, reject) => {
+          sftp.fastGet(remotePath, localPath, (error) => (error ? reject(error) : resolve()))
+        }),
+      )
+    } catch (error) {
+      logWarn('ssh', 'file download failed', error, {
+        alias,
+        remotePath,
+        localPath,
+        durationMs: Date.now() - startedAt,
+      })
+      throw error
+    }
     logInfo('ssh', 'file downloaded', { alias, remotePath, localPath, durationMs: Date.now() - startedAt })
   }
 
@@ -767,12 +810,19 @@ export class SshService {
             stream.on('close', cleanup)
           })
         })
-        .catch(cleanup)
+        .catch((error) => {
+          logWarn('ssh', 'tunnel connection failed', error, { alias: hostAlias, remoteHost, remotePort })
+          cleanup()
+        })
     })
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)
       server.listen(requestedLocalPort, '127.0.0.1', () => resolve())
     }).catch((error) => {
+      logWarn('ssh', 'failed to listen for tunnel (port conflict or permission)', error, {
+        alias: hostAlias,
+        requestedLocalPort,
+      })
       server.close()
       throw new Error(`无法监听本地端口：${error instanceof Error ? error.message : String(error)}`)
     })
