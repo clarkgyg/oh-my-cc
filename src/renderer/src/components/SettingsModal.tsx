@@ -22,23 +22,6 @@ import { ModeIcon } from './ModeMenu'
 
 type SettingsSection = 'general' | 'archive'
 
-const SETTINGS_PERMISSION_MODES: Array<{
-  id: SdkPermissionMode
-  label: string
-  description: string
-}> = [
-  ...PERMISSION_MODES.map((mode) => ({
-    id: mode.id as SdkPermissionMode,
-    label: mode.label,
-    description: mode.description,
-  })),
-  {
-    id: 'dontAsk',
-    label: modeLabel('dontAsk'),
-    description: '仅执行已预批准的操作，其余操作直接拒绝，不再询问',
-  },
-]
-
 export function SettingsModal({ onClose }: { onClose: () => void }) {
   const settings = useAppStore((state) => state.settings)
   const runtime = useAppStore((state) => state.runtime)
@@ -102,7 +85,13 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
     }
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
+    // The inline menu extends below the trigger; bring it fully into view in
+    // the scrollable settings body without covering the content above it.
+    const frame = requestAnimationFrame(() => {
+      modeMenuRef.current?.scrollIntoView({ block: 'nearest' })
+    })
     return () => {
+      cancelAnimationFrame(frame)
       document.removeEventListener('pointerdown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
     }
@@ -321,7 +310,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                       <span id="default-permission-label" className="default-permission-label">
                         默认会话权限
                       </span>
-                      <div className="mode-menu settings-mode-menu" ref={modeMenuRef}>
+                      <div className="settings-mode-menu" ref={modeMenuRef}>
                         <div className="settings-select-wrap">
                           <span className="settings-select-icon" aria-hidden="true">
                             {claudeDefaultMode === 'dontAsk' ? (
@@ -353,11 +342,11 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                         {modeMenuOpen && (
                           <div
                             id="default-permission-mode-menu"
-                            className="mode-popover settings-mode-popover"
+                            className="settings-permission-menu"
                             role="listbox"
                             aria-labelledby="default-permission-label"
                           >
-                            {SETTINGS_PERMISSION_MODES.map((item) => {
+                            {PERMISSION_MODES.map((item) => {
                               const active = item.id === claudeDefaultMode
                               const bypassLocked =
                                 item.id === 'bypassPermissions' && !settings.allowBypassPermissions
@@ -371,11 +360,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                                   onClick={() => selectDefaultMode(item.id)}
                                 >
                                   <span className="mode-option-icon">
-                                    {item.id === 'dontAsk' ? (
-                                      <ShieldCheck size={20} strokeWidth={1.8} />
-                                    ) : (
-                                      <ModeIcon mode={item.id} size={20} />
-                                    )}
+                                    <ModeIcon mode={item.id} size={20} />
                                   </span>
                                   <span className="mode-option-text">
                                     <span className="mode-option-label">
