@@ -440,6 +440,8 @@ export interface ClaudeRuntimeConfig {
   availableModels: string[] | null
   deniedModels: string[] | null
   enforceAvailableModels: boolean
+  /** Claude `modelOverrides` mapping from Anthropic model id to provider id. */
+  modelOverrides: Record<string, string>
 }
 
 export type HostEvent =

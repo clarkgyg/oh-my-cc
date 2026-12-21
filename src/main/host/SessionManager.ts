@@ -1542,6 +1542,14 @@ export class SessionManager {
         ? effective.deniedModels.filter((item): item is string => typeof item === 'string')
         : null,
       enforceAvailableModels: effective.enforceAvailableModels === true,
+      modelOverrides:
+        effective.modelOverrides && typeof effective.modelOverrides === 'object'
+          ? Object.fromEntries(
+              Object.entries(effective.modelOverrides as Record<string, unknown>).filter(
+                (entry): entry is [string, string] => typeof entry[1] === 'string',
+              ),
+            )
+          : {},
     }
   }
 

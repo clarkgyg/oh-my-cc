@@ -93,6 +93,21 @@ function modelMatchesRule(
   return names.some((name) => name === r || name.startsWith(`${r}-`) || r.startsWith(`${name}-`))
 }
 
+function modelAliases(
+  model: Pick<ModelOption, 'value'> & { resolvedModel?: string },
+  config: ClaudeRuntimeConfig | null,
+): string[] {
+  const names = new Set<string>()
+  for (const name of [model.value, model.resolvedModel]) {
+    if (typeof name === 'string' && name) names.add(name.toLowerCase())
+  }
+  const overrides = config?.modelOverrides ?? {}
+  for (const [source, target] of Object.entries(overrides)) {
+    if (typeof target === 'string' && names.has(source.toLowerCase())) names.add(target.toLowerCase())
+  }
+  return [...names]
+}
+
 /** Apply availableModels / deniedModels from local Claude settings to an enumeration. */
 export function modelAllowedByClaude(
   model: Pick<ModelOption, 'value'> & { resolvedModel?: string },
@@ -103,9 +118,8 @@ export function modelAllowedByClaude(
   // enforceAvailableModels is on; otherwise it resolves to the user's default.
   if (model.value === 'default' && !config.enforceAvailableModels) return true
   const family = model.value.toLowerCase()
-  const names = [model.value, model.resolvedModel, family === 'default' ? config.model ?? undefined : undefined]
-    .filter((value): value is string => typeof value === 'string' && value.length > 0)
-    .map((value) => value.toLowerCase())
+  const names = modelAliases(model, config)
+  if (family === 'default' && config.model) names.push(config.model.toLowerCase())
   if (config.availableModels && config.availableModels.length > 0) {
     if (!config.availableModels.some((rule) => modelMatchesRule(names, family, rule))) return false
   }
@@ -134,8 +148,7 @@ export function applyClaudeModelConfig(
       const match = filtered.find(
         (model) =>
           !used.has(model.value) &&
-          (model.value.toLowerCase() === target ||
-            model.resolvedModel?.toLowerCase() === target ||
+          (modelAliases(model, config).includes(target) ||
             model.displayName?.toLowerCase() === target),
       )
       if (!match) continue

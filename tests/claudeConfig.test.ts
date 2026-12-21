@@ -32,6 +32,7 @@ function config(overrides: Partial<ClaudeRuntimeConfig> = {}): ClaudeRuntimeConf
     availableModels: null,
     deniedModels: null,
     enforceAvailableModels: false,
+    modelOverrides: {},
     ...overrides,
   }
 }
@@ -74,6 +75,15 @@ test('model settings filter, reorder and relabel the Claude model catalog', () =
   assert.equal(picker[0].displayName, 'Sonnet（本地）')
   assert.equal(picker[0].description, '描述')
   assert.equal(picker[1].displayName, 'Opus（本地）')
+  const overridden = applyClaudeModelConfig(
+    models,
+    config({
+      modelOverrides: { 'claude-opus-4-6': 'arn:aws:bedrock:opus' },
+      modelPicker: [{ model: 'arn:aws:bedrock:opus', label: 'Opus（Bedrock）' }],
+    }),
+  )
+  assert.deepEqual(overridden.map((model) => model.value), ['default'])
+  assert.equal(overridden[0].displayName, 'Opus（Bedrock）')
 })
 
 test('maxEffortLevel and per-model caps limit effort levels; clamp lowers applied effort', () => {
