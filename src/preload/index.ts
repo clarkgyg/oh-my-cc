@@ -76,7 +76,7 @@ const api: OhMyCcApi = {
     ipcRenderer.invoke(IPC.setClaudeDefaultPermissionMode, mode) as Promise<ClaudeDefaultPermissionModeSetting>,
   setClaudeBypassPermission: (enabled: boolean) =>
     ipcRenderer.invoke(IPC.setClaudeBypassPermission, enabled) as Promise<void>,
-  setClaudeTheme: (theme: 'light' | 'dark') =>
+  setClaudeTheme: (theme: 'light' | 'dark' | 'auto') =>
     ipcRenderer.invoke(IPC.setClaudeTheme, theme) as Promise<void>,
   listFileReferences: (cwd: string, query: string) =>
     ipcRenderer.invoke(IPC.listFileReferences, cwd, query) as Promise<FileReferenceCandidate[]>,

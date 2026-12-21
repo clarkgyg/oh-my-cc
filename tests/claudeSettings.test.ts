@@ -92,5 +92,7 @@ test('appearance theme is written to the local Claude user settings', () => {
     const written = JSON.parse(fs.readFileSync(file, 'utf8'))
     assert.equal(written.theme, 'light')
     assert.equal(written.permissions.defaultMode, 'plan')
+    writeClaudeUserTheme('auto')
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).theme, 'auto')
   })
 })

@@ -63,7 +63,7 @@ pnpm start        # 运行构建产物
   - 工作树默认基础分支取 `worktree.baseRef`（`fresh` 优先 origin 的 main/master，`head` 用当前分支/HEAD）；创建时应用 `worktree.symlinkDirectories`（目录 junction/symlink）和 `worktree.sparsePaths`（git sparse-checkout）。
   - `@` 文件引用按 `respectGitignore` 过滤（默认 true，遵循 `.gitignore`），配置 `fileSuggestion: { type: 'command' }` 时用该命令输出替代内置候选；`fileSuggestion` 失败时回退内置扫描。
   - 工作区列表与新建会话的默认目录来自本机 Claude Code 会话记录里的 cwd，不再在 `settings.json` 保存 `workspaces / lastFolder`；手动选择但尚未产生 Claude 会话的空目录不会被持久记住。
-  - 渲染界面按 Claude `theme` 切换浅色/深色（`auto` 跟随系统），设置 → 本机设置 → 外观 提供“界面主题”切换开关：切换会原子写入本机 Claude 用户设置的 `theme`（`light`/`dark`）并立即刷新界面，外部修改该文件也会通过监听同步到开关与界面。按 `prefersReducedMotion` 关闭动效；`outputStyle`、`language`、`alwaysThinkingEnabled`、`fastMode` 由 Claude Code 运行时直接读取生效，客户端不再覆盖或另存。
+  - 渲染界面按 Claude `theme` 切换浅色/深色（`auto` 跟随系统），设置 → 本机设置 → 外观 提供 DSH 风格的三张选项卡片（浅色 / 深色 / 跟随系统）：选择会原子写入本机 Claude 用户设置的 `theme`（`light`/`dark`/`auto`）并立即刷新界面，外部修改该文件也会通过监听同步到选中状态与界面。按 `prefersReducedMotion` 关闭动效；`outputStyle`、`language`、`alwaysThinkingEnabled`、`fastMode` 由 Claude Code 运行时直接读取生效，客户端不再覆盖或另存。
 - **主进程日志**：`<数据目录>/logs/main-YYYY-MM-DD.log` 分 `error / warn / info / debug` 四级，默认只写 `info` 及以上；`OH_MY_CC_DEBUG=1`（或 `logger.setLevel('debug')`）时额外写入 `debug`：Claude Code stderr、未处理的 SDK 消息类型、SDK 查询/模型列表读取失败、Git 分支与工作区探测及非超时失败、SSH 命令请求/目录列表等调试细节。`info` 记录：
   - 启动环境（版本、数据目录重定位与迁移的复制/跳过/失败清单、`OH_MY_CC_*` 变量是否生效）、窗口创建与就绪耗时、second-instance、单实例锁退出；
   - 主进程 `uncaughtException` / `unhandledRejection`、渲染进程未捕获异常与未处理 rejection（`[renderer]`）、`render-process-gone`、`unresponsive`、`child-process-gone`、页面加载/预加载失败、IPC handler 异常（通道名、清洗后的错误）与超过 2 秒的慢 IPC 警告；

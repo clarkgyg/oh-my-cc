@@ -140,7 +140,7 @@ export function writeClaudeUserBypassConsent(enabled: boolean): void {
   }, `skipDangerousModePermissionPrompt=${enabled}`)
 }
 
-export function writeClaudeUserTheme(theme: 'light' | 'dark'): void {
+export function writeClaudeUserTheme(theme: 'light' | 'dark' | 'auto'): void {
   updateClaudeUserSettings((root) => {
     root.theme = theme
   }, `theme=${theme}`)

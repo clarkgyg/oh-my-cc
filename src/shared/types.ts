@@ -492,7 +492,7 @@ export interface OhMyCcApi {
   /** Accept (or revoke) the bypass-permissions consent in local Claude user settings. */
   setClaudeBypassPermission(enabled: boolean): Promise<void>
   /** Switch the app / local Claude Code user theme between light and dark. */
-  setClaudeTheme(theme: 'light' | 'dark'): Promise<void>
+  setClaudeTheme(theme: 'light' | 'dark' | 'auto'): Promise<void>
   listFileReferences(cwd: string, query: string): Promise<FileReferenceCandidate[]>
   listSlashCommands(cwd?: string): Promise<SlashCommandOption[]>
   getGitWorkspaceInfo(cwd: string): Promise<GitWorkspaceInfo>

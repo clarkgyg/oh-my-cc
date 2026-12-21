@@ -618,7 +618,7 @@ function registerIpc(): void {
   })
 
   handleIpc(IPC.setClaudeTheme, async (_event, theme: unknown): Promise<void> => {
-    if (theme !== 'light' && theme !== 'dark') throw new Error('不支持的主题。')
+    if (theme !== 'light' && theme !== 'dark' && theme !== 'auto') throw new Error('不支持的主题。')
     writeClaudeUserTheme(theme)
     manager?.invalidateDefaultPermissionModeCache()
     logInfo('appearance', 'updated local Claude theme', { theme })

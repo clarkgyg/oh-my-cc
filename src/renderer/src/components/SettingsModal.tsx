@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   FileText,
+  Monitor,
   Moon,
   RotateCcw,
   Settings as SettingsIcon,
@@ -16,7 +17,6 @@ import {
 } from 'lucide-react'
 import type { ClaudeDefaultPermissionModeSetting, SdkPermissionMode, SessionSummary } from '@shared/types'
 import { modeLabel, PERMISSION_MODES } from '@shared/modes'
-import { resolveClaudeTheme } from '@shared/claudeConfig'
 import { useAppStore } from '../store'
 import { basename, normalizeError, relativeTime } from '../lib/format'
 import { requestExpandWorkspace } from '../lib/workspaceEvents'
@@ -24,6 +24,16 @@ import { DeleteSessionDialog } from './DeleteSessionDialog'
 import { ModeIcon } from './ModeMenu'
 
 type SettingsSection = 'general' | 'archive'
+
+const THEME_OPTIONS: Array<{
+  id: 'light' | 'dark' | 'auto'
+  label: string
+  icon: typeof Sun
+}> = [
+  { id: 'light', label: '浅色', icon: Sun },
+  { id: 'dark', label: '深色', icon: Moon },
+  { id: 'auto', label: '跟随系统', icon: Monitor },
+]
 
 export function SettingsModal({ onClose }: { onClose: () => void }) {
   const settings = useAppStore((state) => state.settings)
@@ -138,18 +148,20 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const systemPrefersDark =
-    typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
-  const darkTheme = resolveClaudeTheme(claudeConfig?.theme, systemPrefersDark) === 'dark'
+  const themeChoice: 'light' | 'dark' | 'auto' =
+    !claudeConfig?.theme || claudeConfig.theme === 'auto'
+      ? 'auto'
+      : /^dark/i.test(claudeConfig.theme)
+        ? 'dark'
+        : 'light'
 
-  const toggleTheme = async (nextDark: boolean) => {
-    if (savingTheme) return
+  const selectTheme = async (choice: 'light' | 'dark' | 'auto') => {
+    if (savingTheme || !claudeConfig || choice === themeChoice) return
     setSavingTheme(true)
     try {
-      await window.ohMyCc.setClaudeTheme(nextDark ? 'dark' : 'light')
+      await window.ohMyCc.setClaudeTheme(choice)
       bumpDefaultPermissionRevision()
       await useAppStore.getState().refreshClaudeConfig()
-      toast(nextDark ? '已切换为深色主题' : '已切换为浅色主题', 'success')
     } catch (error) {
       toast(normalizeError(error), 'error')
     } finally {
@@ -482,28 +494,30 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
 
                 <section className="settings-section">
                   <h3>外观</h3>
-                  <div className="theme-toggle-row">
-                    <div className="theme-toggle-text">
-                      <span className="toggle-title theme-toggle-title">
-                        {darkTheme ? <Moon size={14} strokeWidth={1.8} /> : <Sun size={14} strokeWidth={1.8} />}
-                        界面主题
-                      </span>
-                      <span className="toggle-desc">
-                        当前为{darkTheme ? '深色' : '浅色'}。主题取本机 Claude Code 配置的 <code>theme</code>；切换开关会写入 <code>~/.claude/settings.json</code>，在外部修改该配置时也会自动同步。
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={darkTheme}
-                      aria-label="深色界面主题"
-                      className={`theme-switch ${darkTheme ? 'is-on' : ''}`}
-                      disabled={savingTheme || !claudeConfig}
-                      onClick={() => void toggleTheme(!darkTheme)}
-                    >
-                      <span className="theme-switch-knob" />
-                    </button>
+                  <div className="theme-options-title">界面主题</div>
+                  <div className="theme-options" role="radiogroup" aria-label="界面主题">
+                    {THEME_OPTIONS.map((option) => {
+                      const Icon = option.icon
+                      const active = themeChoice === option.id
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          className={`theme-option ${active ? 'is-active' : ''}`}
+                          disabled={savingTheme || !claudeConfig}
+                          onClick={() => void selectTheme(option.id)}
+                        >
+                          <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
+                          <span>{option.label}</span>
+                        </button>
+                      )
+                    })}
                   </div>
+                  <p className="muted theme-options-hint">
+                    主题取本机 Claude Code 配置的 <code>theme</code>；选择会写入 <code>~/.claude/settings.json</code>，在外部修改该配置时也会自动同步。
+                  </p>
                 </section>
 
                 <section className="settings-section">
