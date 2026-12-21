@@ -6,14 +6,17 @@ import {
   Check,
   ChevronDown,
   FileText,
+  Moon,
   RotateCcw,
   Settings as SettingsIcon,
   ShieldCheck,
+  Sun,
   Trash2,
   X,
 } from 'lucide-react'
 import type { ClaudeDefaultPermissionModeSetting, SdkPermissionMode, SessionSummary } from '@shared/types'
 import { modeLabel, PERMISSION_MODES } from '@shared/modes'
+import { resolveClaudeTheme } from '@shared/claudeConfig'
 import { useAppStore } from '../store'
 import { basename, normalizeError, relativeTime } from '../lib/format'
 import { requestExpandWorkspace } from '../lib/workspaceEvents'
@@ -39,6 +42,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   const [pathInput, setPathInput] = useState(settings.claudeExecutablePath ?? '')
   const [savingPath, setSavingPath] = useState(false)
   const [savingBypass, setSavingBypass] = useState(false)
+  const [savingTheme, setSavingTheme] = useState(false)
   const [claudeDefaultMode, setClaudeDefaultMode] = useState<SdkPermissionMode>('default')
   const [savedClaudeDefaultMode, setSavedClaudeDefaultMode] = useState<SdkPermissionMode>('default')
   const [claudeDefaultMeta, setClaudeDefaultMeta] = useState<{
@@ -131,6 +135,25 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
       toast(normalizeError(error), 'error')
     } finally {
       setSavingBypass(false)
+    }
+  }
+
+  const systemPrefersDark =
+    typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
+  const darkTheme = resolveClaudeTheme(claudeConfig?.theme, systemPrefersDark) === 'dark'
+
+  const toggleTheme = async (nextDark: boolean) => {
+    if (savingTheme) return
+    setSavingTheme(true)
+    try {
+      await window.ohMyCc.setClaudeTheme(nextDark ? 'dark' : 'light')
+      bumpDefaultPermissionRevision()
+      await useAppStore.getState().refreshClaudeConfig()
+      toast(nextDark ? '已切换为深色主题' : '已切换为浅色主题', 'success')
+    } catch (error) {
+      toast(normalizeError(error), 'error')
+    } finally {
+      setSavingTheme(false)
     }
   }
 
@@ -454,6 +477,32 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
                         {savingDefaultMode ? '正在保存…' : '保存默认权限'}
                       </button>
                     </div>
+                  </div>
+                </section>
+
+                <section className="settings-section">
+                  <h3>外观</h3>
+                  <div className="theme-toggle-row">
+                    <div className="theme-toggle-text">
+                      <span className="toggle-title theme-toggle-title">
+                        {darkTheme ? <Moon size={14} strokeWidth={1.8} /> : <Sun size={14} strokeWidth={1.8} />}
+                        界面主题
+                      </span>
+                      <span className="toggle-desc">
+                        当前为{darkTheme ? '深色' : '浅色'}。主题取本机 Claude Code 配置的 <code>theme</code>；切换开关会写入 <code>~/.claude/settings.json</code>，在外部修改该配置时也会自动同步。
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={darkTheme}
+                      aria-label="深色界面主题"
+                      className={`theme-switch ${darkTheme ? 'is-on' : ''}`}
+                      disabled={savingTheme || !claudeConfig}
+                      onClick={() => void toggleTheme(!darkTheme)}
+                    >
+                      <span className="theme-switch-knob" />
+                    </button>
                   </div>
                 </section>
 

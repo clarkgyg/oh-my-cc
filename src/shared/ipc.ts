@@ -24,6 +24,7 @@ export const IPC = {
   getClaudeDefaultPermissionMode: 'claude:getDefaultPermissionMode',
   setClaudeDefaultPermissionMode: 'claude:setDefaultPermissionMode',
   setClaudeBypassPermission: 'claude:setBypassPermission',
+  setClaudeTheme: 'claude:setTheme',
   listFileReferences: 'files:references',
   listSlashCommands: 'commands:list',
   getGitWorkspaceInfo: 'git:workspaceInfo',

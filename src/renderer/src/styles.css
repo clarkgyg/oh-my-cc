@@ -4605,6 +4605,61 @@ button.session-panel-row:focus-visible {
   accent-color: var(--accent);
 }
 
+.theme-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 2px 0;
+}
+
+.theme-toggle-text {
+  min-width: 0;
+}
+
+.theme-toggle-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.theme-switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 42px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid #cdd7e6;
+  border-radius: 999px;
+  background: #dfe5ee;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.theme-switch.is-on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.theme-switch:disabled {
+  opacity: 0.55;
+}
+
+.theme-switch-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+  transition: transform 140ms ease;
+}
+
+.theme-switch.is-on .theme-switch-knob {
+  transform: translateX(18px);
+}
+
 .toggle-title {
   display: block;
   color: var(--text);
@@ -5599,6 +5654,16 @@ html[data-claude-theme='dark'] .settings-nav-item.is-active {
 
 html[data-claude-theme='dark'] .settings-section {
   border-top-color: var(--border-soft);
+}
+
+html[data-claude-theme='dark'] .theme-switch {
+  background: #3a4050;
+  border-color: #4a5264;
+}
+
+html[data-claude-theme='dark'] .theme-switch.is-on {
+  background: var(--accent);
+  border-color: var(--accent);
 }
 
 html[data-claude-theme='dark'] :is(

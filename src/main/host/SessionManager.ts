@@ -1373,12 +1373,13 @@ export class SessionManager {
    */
   async getClaudeRuntimeConfig(cwd?: string): Promise<ClaudeRuntimeConfig> {
     const target = this.resolveClaudeCwd(cwd)
-    const key = target.toLowerCase()
+    const explicitCwd = Boolean(cwd?.trim())
+    const key = `${target.toLowerCase()}|${explicitCwd ? 'full' : 'user'}`
     const cached = this.claudeConfigCache.get(key)
     if (cached && Date.now() - cached.checkedAt < 60_000) return cached.config
     const pending = this.claudeConfigPending.get(key)
     if (pending) return pending
-    const promise = this.loadClaudeRuntimeConfig(target)
+    const promise = this.loadClaudeRuntimeConfig(target, explicitCwd)
       .then((config) => {
         this.claudeConfigCache.set(key, { checkedAt: Date.now(), config })
         return config
@@ -1393,15 +1394,23 @@ export class SessionManager {
   private async getEffectiveClaudeSettings(
     cwd?: string,
   ): Promise<{ cwd: string; effective: Record<string, any> }> {
+    const explicitCwd = Boolean(cwd?.trim())
     const target = this.resolveClaudeCwd(cwd)
-    const key = target.toLowerCase()
+    const key = `${target.toLowerCase()}|${explicitCwd ? 'full' : 'user'}`
     const cached = this.effectiveClaudeCache.get(key)
     if (cached && Date.now() - cached.checkedAt < 60_000) {
       return { cwd: target, effective: cached.effective }
     }
     let effective: Record<string, any> = {}
     try {
-      const resolved = await resolveSettings({ cwd: target, settingSources: ['user', 'project', 'local'] })
+      // With no explicit workspace, only read user-level settings. Treating
+      // the home directory as a project would mistakenly load
+      // ~/.claude/settings.json as project settings when CLAUDE_CONFIG_DIR is
+      // redirected, letting one file override the other.
+      const settingSources: Array<'user' | 'project' | 'local'> = explicitCwd
+        ? ['user', 'project', 'local']
+        : ['user']
+      const resolved = await resolveSettings({ cwd: target, settingSources })
       effective = filterEscalatingDefaultMode(resolved) as unknown as Record<string, any>
       const rawDefault = effective?.permissions?.defaultMode
       if (rawDefault !== undefined) {
@@ -1480,8 +1489,11 @@ export class SessionManager {
     return { bypassDisabled, allowBypass }
   }
 
-  private async loadClaudeRuntimeConfig(cwd: string): Promise<ClaudeRuntimeConfig> {
-    const { effective } = await this.getEffectiveClaudeSettings(cwd)
+  private async loadClaudeRuntimeConfig(
+    cwd: string,
+    explicitCwd: boolean,
+  ): Promise<ClaudeRuntimeConfig> {
+    const { effective } = await this.getEffectiveClaudeSettings(explicitCwd ? cwd : undefined)
     const applied = await this.loadAppliedClaudeDefaults(cwd)
     const permissions = (effective.permissions ?? {}) as Record<string, unknown>
     const rawDefault = permissions.defaultMode

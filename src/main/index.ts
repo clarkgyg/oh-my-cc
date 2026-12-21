@@ -20,6 +20,7 @@ import {
   readClaudeUserDefaultPermissionMode,
   writeClaudeUserBypassConsent,
   writeClaudeUserDefaultPermissionMode,
+  writeClaudeUserTheme,
 } from './host/claudeSettings'
 import { getGitWorkspaceInfo, resolveWorktreeDefaultBase } from './host/git'
 import { SessionManager } from './host/SessionManager'
@@ -614,6 +615,13 @@ function registerIpc(): void {
     writeClaudeUserBypassConsent(enabled)
     manager?.invalidateDefaultPermissionModeCache()
     logInfo('permission', 'updated local Claude bypass consent', { enabled })
+  })
+
+  handleIpc(IPC.setClaudeTheme, async (_event, theme: unknown): Promise<void> => {
+    if (theme !== 'light' && theme !== 'dark') throw new Error('不支持的主题。')
+    writeClaudeUserTheme(theme)
+    manager?.invalidateDefaultPermissionModeCache()
+    logInfo('appearance', 'updated local Claude theme', { theme })
   })
 
   handleIpc(IPC.listFileReferences, async (_event, cwd: string, query: string) => {

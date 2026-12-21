@@ -242,7 +242,6 @@ export const useAppStore = create<AppState>()((set, get) => ({
     try {
       const target =
         cwd ??
-        get().claudeConfig?.cwd ??
         get().sessions.find((session) => !session.archived && session.cwd)?.cwd ??
         get().sessions.find((session) => session.cwd)?.cwd
       const config = await window.ohMyCc.getClaudeRuntimeConfig(target)

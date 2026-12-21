@@ -8,6 +8,7 @@ import {
   readClaudeUserDefaultPermissionMode,
   writeClaudeUserBypassConsent,
   writeClaudeUserDefaultPermissionMode,
+  writeClaudeUserTheme,
 } from '../src/main/host/claudeSettings.ts'
 import { resetLoggerForTests } from '../src/main/host/logger.ts'
 
@@ -79,6 +80,17 @@ test('bypass consent is written to and removed from skipDangerousModePermissionP
     writeClaudeUserBypassConsent(false)
     written = JSON.parse(fs.readFileSync(file, 'utf8'))
     assert.equal('skipDangerousModePermissionPrompt' in written, false)
+    assert.equal(written.permissions.defaultMode, 'plan')
+  })
+})
+
+test('appearance theme is written to the local Claude user settings', () => {
+  withTempClaudeDir((dir) => {
+    const file = path.join(dir, 'settings.json')
+    fs.writeFileSync(file, JSON.stringify({ theme: 'dark', permissions: { defaultMode: 'plan' } }))
+    writeClaudeUserTheme('light')
+    const written = JSON.parse(fs.readFileSync(file, 'utf8'))
+    assert.equal(written.theme, 'light')
     assert.equal(written.permissions.defaultMode, 'plan')
   })
 })
