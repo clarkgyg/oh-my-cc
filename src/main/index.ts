@@ -27,6 +27,65 @@ let claudeInfo: ResolvedClaude
 
 const UI_PERMISSION_MODES = new Set<string>(PERMISSION_MODES.map((mode) => mode.id))
 
+function seedUserDataDirectory(previous: string, next: string): void {
+  if (!fs.existsSync(previous)) return
+  const alreadyPopulated =
+    fs.existsSync(path.join(next, 'settings.json')) ||
+    fs.existsSync(path.join(next, 'sessions.json')) ||
+    fs.existsSync(path.join(next, 'events'))
+  if (alreadyPopulated) return
+  for (const name of [
+    'settings.json',
+    'settings.json.bak',
+    'sessions.json',
+    'sessions.json.bak',
+    'ssh-hosts.json',
+  ]) {
+    const source = path.join(previous, name)
+    if (!fs.existsSync(source)) continue
+    try {
+      fs.copyFileSync(source, path.join(next, name))
+    } catch (error) {
+      console.warn(`[host] failed to copy ${name} into the new data directory:`, error)
+    }
+  }
+  for (const name of ['events', 'Local Storage']) {
+    const source = path.join(previous, name)
+    if (!fs.existsSync(source)) continue
+    try {
+      fs.cpSync(source, path.join(next, name), { recursive: true })
+    } catch (error) {
+      console.warn(`[host] failed to copy ${name} into the new data directory:`, error)
+    }
+  }
+}
+
+/**
+ * Optional full-profile relocation. Electron resolves userData for business
+ * data, session storage (localStorage/caches), and the single-instance lock,
+ * so OH_MY_CC_DATA_DIR must be applied before the lock is requested and before
+ * the app is ready. A brand-new target directory is seeded from the previous
+ * default location; the old directory is left untouched as a backup.
+ */
+function resolveUserDataDirectory(): string {
+  const defaultDir = app.getPath('userData')
+  const requested = process.env.OH_MY_CC_DATA_DIR?.trim()
+  if (!requested) return defaultDir
+  const resolved = path.resolve(requested)
+  const sameDir =
+    process.platform === 'win32'
+      ? resolved.toLowerCase() === defaultDir.toLowerCase()
+      : resolved === defaultDir
+  if (sameDir) return defaultDir
+  fs.mkdirSync(resolved, { recursive: true })
+  app.setPath('userData', resolved)
+  app.setPath('sessionData', resolved)
+  seedUserDataDirectory(defaultDir, resolved)
+  return resolved
+}
+
+const dataDirectory = resolveUserDataDirectory()
+
 function assertPermissionMode(mode: unknown): asserts mode is UiPermissionMode {
   if (typeof mode !== 'string' || !UI_PERMISSION_MODES.has(mode)) {
     throw new Error('不支持的权限模式。')
@@ -397,7 +456,7 @@ app.on('second-instance', () => {
 
 app.whenReady().then(async () => {
   app.setAppUserModelId('com.ohmycc.desktop')
-  const dataDir = process.env.OH_MY_CC_DATA_DIR || app.getPath('userData')
+  const dataDir = dataDirectory
   settings = new AppStore(dataDir).loadSettings()
   await refreshClaude()
   sshService = new SshService(

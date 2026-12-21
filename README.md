@@ -92,7 +92,7 @@ scripts/
 
 数据位置：
 
-- 应用设置、未发送的模型/权限选择与兜底元数据、界面事件缓存：Electron `userData`，默认 `%APPDATA%\oh-my-cc`；测试可用 `OH_MY_CC_DATA_DIR` 指向临时目录。
+- 应用设置、未发送的模型/权限选择与兜底元数据、界面事件缓存：Electron `userData`，默认 `%APPDATA%\oh-my-cc`。启动前设置 `OH_MY_CC_DATA_DIR` 会把整个 `userData`（含 `Local Storage`、缓存与单实例锁作用域）重定位到该绝对路径；目标目录是全新目录时会从默认位置自动复制设置、会话元数据、事件缓存、SSH 主机配置和 `Local Storage`（旧目录保留作备份），已有数据时不会覆盖。测试也用它指向临时目录做完整隔离。
 - Claude Code 自己的会话转录 `~/.claude/projects/`、归档记录与自定义标题：由 Claude Code 维护，也是这些元数据的权威来源（模型与权限模式从转录内部字段尽力读取）。
 
 ## 验证
@@ -132,7 +132,7 @@ pnpm smoke:meta:sync     # 需 .tmp/native-sync-cwd 隔离工作区；先跑 NAT
 | 变量 | 用途 |
 |---|---|
 | `OH_MY_CC_CLAUDE_EXE` | 显式指定原生 `claude.exe` |
-| `OH_MY_CC_DATA_DIR` | 覆盖应用数据目录（测试隔离用） |
+| `OH_MY_CC_DATA_DIR` | 启动前设置，把整个 Electron `userData` 重定位到该绝对路径（支持首次自动迁移；测试也用它隔离） |
 | `OH_MY_CC_DEBUG` | 输出 Host/SDK stderr 调试信息 |
 | `OH_MY_CC_REMOTE_DEBUG_PORT` | 仅本机 UI 测试：打开 Electron CDP 端口 |
 | `OH_MY_CC_DEVTOOLS` | 开发时打开 DevTools |
